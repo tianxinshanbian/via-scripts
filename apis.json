@@ -1,6 +1,6 @@
 {
-  "version": 1795763294,
-  "updated_at": "2026-11-27 07:08:14",
+  "version": 1796036552,
+  "updated_at": "2026-11-30 11:02:32",
   "source": "拾光映画接口源",
   "source_file": "video_config.json",
   "source_path": "/src/video_config.json",
@@ -21,7 +21,8 @@
     "https://art.txnp.cn/?url=",
     "https://aibox.eu.org/?url=",
     "https://jiexi.789jiexi.icu:4433/?url=",
-    "https://jx.202617.xyz/tv.php?url="
+    "https://jx.202617.xyz/tv.php?url=",
+    "https://z1.im1907.top/?jx="
   ],
   "website_links": [
     {
