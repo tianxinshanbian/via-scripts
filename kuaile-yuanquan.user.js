@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      1.1.1
+// @version      1.1.2
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  Via 首页与飞牛站点显示「快乐源泉」文件夹图标，点开可选择相册分享地址；其他网站自动收起
@@ -93,16 +93,15 @@
 
         var start = null, moved = false;
 
-        wrap.addEventListener('pointerdown', function (e) {
+        function onDown(x, y) {
             var r = wrap.getBoundingClientRect();
-            start = { x: e.clientX, y: e.clientY, l: r.left, t: r.top };
+            start = { x: x, y: y, l: r.left, t: r.top };
             moved = false;
-            try { wrap.setPointerCapture(e.pointerId); } catch (err) {}
-        });
+        }
 
-        wrap.addEventListener('pointermove', function (e) {
+        function onMove(x, y) {
             if (!start) return;
-            var dx = e.clientX - start.x, dy = e.clientY - start.y;
+            var dx = x - start.x, dy = y - start.y;
             if (!moved && Math.abs(dx) + Math.abs(dy) > 8) moved = true;
             if (!moved) return;
             var l = Math.max(0, Math.min(start.l + dx, vw() - 62));
@@ -110,9 +109,9 @@
             wrap.style.left = l + 'px';
             wrap.style.top = t + 'px';
             wrap.style.right = 'auto';
-        });
+        }
 
-        wrap.addEventListener('pointerup', function (e) {
+        function onUp() {
             if (!start) return;
             if (moved) {
                 var r = wrap.getBoundingClientRect();
@@ -121,9 +120,27 @@
                 togglePanel();
             }
             start = null;
-            try { wrap.releasePointerCapture(e.pointerId); } catch (err) {}
-        });
-        wrap.addEventListener('pointercancel', function () { start = null; });
+        }
+
+        // Via 的 WebView 对 pointer 事件支持不稳，这里统一用 touch + mouse
+        wrap.addEventListener('touchstart', function (e) {
+            var t = e.touches[0];
+            if (t) onDown(t.clientX, t.clientY);
+        }, { passive: true });
+
+        wrap.addEventListener('touchmove', function (e) {
+            var t = e.touches[0];
+            if (!t) return;
+            onMove(t.clientX, t.clientY);
+            if (moved && e.cancelable) e.preventDefault();
+        }, { passive: false });
+
+        wrap.addEventListener('touchend', function () { onUp(); });
+        wrap.addEventListener('touchcancel', function () { start = null; });
+
+        wrap.addEventListener('mousedown', function (e) { onDown(e.clientX, e.clientY); });
+        wrap.addEventListener('mousemove', function (e) { if (start) onMove(e.clientX, e.clientY); });
+        wrap.addEventListener('mouseup', function () { onUp(); });
     }
 
     function togglePanel() {
