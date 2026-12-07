@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      1.1.2
+// @version      1.2.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
-// @description  Via 首页与飞牛站点显示「快乐源泉」文件夹图标，点开可选择相册分享地址；其他网站自动收起
+// @description  文件夹图标：Via 首页与飞牛站点显示，点开按分享名称列出快乐源泉 TXT 里的分享地址，其他网站自动收起
 // @run-at       document-end
 // @match        https://5ddd.com/*
 // @match        https://*.5ddd.com/*
@@ -19,13 +19,57 @@
     if (window.__klYQ) return;
     window.__klYQ = 1;
 
-    /* ============ 分享列表（照这个格式增删） ============ */
+    /* ============ 分享清单 ============
+       1) 优先读远端 TXT（每行「名称|链接」，也兼容只写链接）
+       2) 远端拿不到就用下面这份兜底
+    ==================================== */
+    var LINKS_URL = 'https://tianxinshanbian.github.io/via-scripts/kuaile-links.txt';
+
     var LIST = [
         { name: '2026-12-07 分享', url: 'https://5ddd.com/xiaoying113/s/8f1d33584c9043948a' },
         { name: '相册分享', url: 'https://5ddd.com/xiaoying113/s/51b659e1395744fcb5' },
         { name: '直播分享', url: 'https://5ddd.com/xiaoying113/s/e955e32b52504c87a7' }
     ];
-    /* ================================================= */
+
+    function parseLinks(text) {
+        var out = [], lines = String(text).split(/\r?\n/);
+        for (var i = 0; i < lines.length; i++) {
+            var ln = lines[i].replace(/^\uFEFF/, '').trim();
+            if (!ln || ln.charAt(0) === '#') continue;
+            var name = '', url = '';
+            var p = ln.indexOf('|');
+            if (p > 0) {
+                name = ln.slice(0, p).trim();
+                url = ln.slice(p + 1).trim();
+            } else {
+                url = ln;
+            }
+            if (!/^https?:\/\//i.test(url)) continue;
+            var dup = false;
+            for (var k = 0; k < out.length; k++) if (out[k].url === url) { dup = true; break; }
+            if (dup) continue;
+            if (!name) name = '分享 ' + (out.length + 1);
+            out.push({ name: name, url: url });
+        }
+        return out;
+    }
+
+    function loadLinks() {
+        if (typeof fetch !== 'function') return;
+        try {
+            fetch(LINKS_URL + '?t=' + Date.now(), { cache: 'no-store', credentials: 'omit' })
+                .then(function (r) { return r.ok ? r.text() : null; })
+                .then(function (t) {
+                    if (!t) return;
+                    var arr = parseLinks(t);
+                    if (!arr.length) return;
+                    LIST = arr;
+                    var mask = document.getElementById('__klYQmask');
+                    if (mask) { mask.remove(); openPanel(); }
+                })
+                .catch(function () {});
+        } catch (e) {}
+    }
 
     var FN_HOST_RE = /(^|\.)5ddd\.com$/i;
     var HOST = location.hostname || '';
@@ -43,7 +87,7 @@
 
     var CSS = '' +
         '#__klYQbtn{position:fixed;z-index:2147483000;right:12px;top:52%;display:flex;flex-direction:column;align-items:center;' +
-        'gap:3px;touch-action:none;user-select:none;}' +
+        'gap:3px;touch-action:none;user-select:none;-webkit-user-select:none;}' +
         '#__klYQbtn .b{width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;' +
         'background:linear-gradient(140deg,#4a7cff 0%,#7b5cff 55%,#b45cff 100%);' +
         'box-shadow:0 6px 18px rgba(70,80,200,.42),inset 0 1px 0 rgba(255,255,255,.22);' +
@@ -60,11 +104,13 @@
         '#__klYQpanel .h{display:flex;align-items:center;gap:8px;padding:12px 14px 10px;font-weight:600;font-size:15px;}' +
         '#__klYQpanel .h i{width:22px;height:22px;border-radius:7px;display:inline-block;' +
         'background:linear-gradient(140deg,#4a7cff,#b45cff);}' +
-        '#__klYQpanel .it{display:flex;flex-direction:column;gap:2px;padding:11px 14px;border-radius:12px;}' +
+        '#__klYQpanel .it{display:flex;align-items:center;gap:10px;padding:13px 14px;border-radius:12px;}' +
         '#__klYQpanel .it:active{background:rgba(255,255,255,.09);}' +
         '#__klYQpanel .it.cur{background:rgba(90,120,255,.16);}' +
-        '#__klYQpanel .n{font-size:14.5px;font-weight:500;}' +
-        '#__klYQpanel .u{font-size:11px;color:#8b93a7;word-break:break-all;}';
+        '#__klYQpanel .it .n{flex:1;min-width:0;font-size:14.5px;font-weight:500;' +
+        'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+        '#__klYQpanel .it .d{flex:none;width:7px;height:7px;border-radius:50%;background:#4a7cff;opacity:0;}' +
+        '#__klYQpanel .it.cur .d{opacity:1;}';
 
     function vw() { return Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0); }
     function vh() { return Math.max(document.documentElement.clientHeight || 0, window.innerHeight || 0); }
@@ -91,7 +137,7 @@
 
         document.body.appendChild(wrap);
 
-        var start = null, moved = false;
+        var start = null, moved = false, lastTouch = 0;
 
         function onDown(x, y) {
             var r = wrap.getBoundingClientRect();
@@ -122,31 +168,42 @@
             start = null;
         }
 
-        // Via 的 WebView 对 pointer 事件支持不稳，这里统一用 touch + mouse
+        // Via 的 WebView 对 pointer 支持不稳；触摸后浏览器还会补发 mouse 事件，这里做去重
         wrap.addEventListener('touchstart', function (e) {
+            lastTouch = Date.now();
             var t = e.touches[0];
             if (t) onDown(t.clientX, t.clientY);
         }, { passive: true });
 
         wrap.addEventListener('touchmove', function (e) {
+            lastTouch = Date.now();
             var t = e.touches[0];
             if (!t) return;
             onMove(t.clientX, t.clientY);
             if (moved && e.cancelable) e.preventDefault();
         }, { passive: false });
 
-        wrap.addEventListener('touchend', function () { onUp(); });
+        wrap.addEventListener('touchend', function () {
+            lastTouch = Date.now();
+            onUp();
+        });
         wrap.addEventListener('touchcancel', function () { start = null; });
 
-        wrap.addEventListener('mousedown', function (e) { onDown(e.clientX, e.clientY); });
-        wrap.addEventListener('mousemove', function (e) { if (start) onMove(e.clientX, e.clientY); });
-        wrap.addEventListener('mouseup', function () { onUp(); });
+        wrap.addEventListener('mousedown', function (e) {
+            if (Date.now() - lastTouch < 900) return;
+            onDown(e.clientX, e.clientY);
+        });
+        wrap.addEventListener('mousemove', function (e) {
+            if (Date.now() - lastTouch < 900) return;
+            if (start) onMove(e.clientX, e.clientY);
+        });
+        wrap.addEventListener('mouseup', function () {
+            if (Date.now() - lastTouch < 900) return;
+            onUp();
+        });
     }
 
-    function togglePanel() {
-        var old = document.getElementById('__klYQmask');
-        if (old) { old.remove(); return; }
-
+    function openPanel() {
         var mask = document.createElement('div');
         mask.id = '__klYQmask';
         var panel = document.createElement('div');
@@ -158,8 +215,8 @@
             var it = LIST[i];
             var cur = it.url.split('#')[0] === here ? ' cur' : '';
             html += '<div class="it' + cur + '" data-u="' + it.url + '">' +
-                '<div class="n">' + it.name + '</div>' +
-                '<div class="u">' + it.url.replace(/^https?:\/\//, '') + '</div></div>';
+                '<div class="n">' + it.name.replace(/</g, '&lt;') + '</div>' +
+                '<div class="d"></div></div>';
         }
         panel.innerHTML = html;
 
@@ -177,9 +234,16 @@
         document.body.appendChild(mask);
     }
 
+    function togglePanel() {
+        var old = document.getElementById('__klYQmask');
+        if (old) { old.remove(); return; }
+        openPanel();
+    }
+
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', mount, { once: true });
+        document.addEventListener('DOMContentLoaded', function () { mount(); loadLinks(); }, { once: true });
     } else {
         mount();
+        loadLinks();
     }
 })();
