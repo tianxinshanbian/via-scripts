@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      1.2.2
+// @version      1.2.3
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  文件夹图标：Via 首页与飞牛站点显示，点开按分享名称列出快乐源泉 TXT 里的分享地址，其他网站自动收起
@@ -86,7 +86,7 @@
         '</svg>';
 
     var CSS = '' +
-        '#__klYQbtn{position:fixed;z-index:2147483000;right:12px;top:52%;display:flex;flex-direction:column;align-items:center;' +
+        '#__klYQbtn{position:fixed;z-index:2147483000;left:45%;top:45%;padding:8px;display:flex;flex-direction:column;align-items:center;' +
         'gap:3px;touch-action:none;user-select:none;-webkit-user-select:none;}' +
         '#__klYQbtn .b{width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;' +
         'background:linear-gradient(140deg,#4a7cff 0%,#7b5cff 55%,#b45cff 100%);' +
