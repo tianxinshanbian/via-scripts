@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         拾光解析
 // @namespace    https://viayoo.com/86wod5
-// @version      8.1.8
+// @version      8.1.9
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/shiguang-jiexi.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/shiguang-jiexi.user.js
 // @description  Via通用 · 聚合TV悬浮导航 · 底部抽屉界面 · 接口云端自动同步（跟随拾光映画接口源）
 // @run-at       document-start
 // @match        *://*/*
+// @exclude      https://zhaogeren.chat/*
+// @exclude      https://*.zhaogeren.chat/*
 // @grant        none
 // @all-frames   true
 // ==/UserScript==
@@ -14,12 +16,21 @@
 (function() {
     'use strict';
 
+    // 找人站只跑「找人 · 照片直显」：本脚本在这里直接不启动，避免抢播放器/重复扫 DOM
+    // 名单按域名后缀匹配，新增站点往 SKIP_HOSTS 里加即可
+    var SKIP_HOSTS = ['zhaogeren.chat'];
+    var _h = (location.hostname || '').toLowerCase();
+    for (var _i = 0; _i < SKIP_HOSTS.length; _i++) {
+        var _d = SKIP_HOSTS[_i];
+        if (_h === _d || _h.slice(-(_d.length + 1)) === '.' + _d) return;
+    }
+
     if (window.__float_btn_loaded) return;
     window.__float_btn_loaded = true;
 
     // ================= 云端接口清单 =================
     // apis.js / apis.json 由 sync_apis.py 从「拾光映画接口源」同步后发布到 GitHub Pages
-    const LOCAL_VER = '8.1.8';
+    const LOCAL_VER = '8.1.9';
     // 8.1.0 起弃用 NAS 隧道源：清单由 NAS 容器主动推到 GitHub，脚本只认固定地址
     const NAS_SOURCES = [];
     const GITHUB_SOURCES = [
