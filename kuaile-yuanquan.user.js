@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      1.2.0
+// @version      1.2.1
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  文件夹图标：Via 首页与飞牛站点显示，点开按分享名称列出快乐源泉 TXT 里的分享地址，其他网站自动收起
@@ -126,14 +126,8 @@
         wrap.id = '__klYQbtn';
         wrap.innerHTML = '<div class="b">' + ICON + '</div><div class="t">快乐源泉</div>';
 
-        var pos = null;
-        try { pos = JSON.parse(localStorage.getItem(POS_KEY) || 'null'); } catch (e) {}
-        if (pos && pos.v !== 2) pos = null;   // 旧版记忆的位置不可靠，丢弃后走默认（贴右）
-        if (pos && typeof pos.l === 'number' && vw() > 200) {
-            wrap.style.left = Math.max(0, Math.min(pos.l, vw() - 62)) + 'px';
-            wrap.style.top = Math.max(0, Math.min(pos.t, vh() - 80)) + 'px';
-            wrap.style.right = 'auto';
-        }
+        // 位置固定贴右（CSS 里的 right/top 说了算），拖动只在本次页面内生效，不再记忆
+        try { localStorage.removeItem(POS_KEY); } catch (e) {}
 
         document.body.appendChild(wrap);
 
@@ -148,7 +142,7 @@
         function onMove(x, y) {
             if (!start) return;
             var dx = x - start.x, dy = y - start.y;
-            if (!moved && Math.abs(dx) + Math.abs(dy) > 8) moved = true;
+            if (!moved && Math.abs(dx) + Math.abs(dy) > 18) moved = true;
             if (!moved) return;
             var l = Math.max(0, Math.min(start.l + dx, vw() - 62));
             var t = Math.max(0, Math.min(start.t + dy, vh() - 80));
@@ -159,12 +153,7 @@
 
         function onUp() {
             if (!start) return;
-            if (moved) {
-                var r = wrap.getBoundingClientRect();
-                try { localStorage.setItem(POS_KEY, JSON.stringify({ v: 2, l: Math.round(r.left), t: Math.round(r.top) })); } catch (err) {}
-            } else {
-                togglePanel();
-            }
+            if (!moved) togglePanel();
             start = null;
         }
 
