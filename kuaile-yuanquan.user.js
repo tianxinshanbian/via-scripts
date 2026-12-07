@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      1.3.1
+// @version      1.3.2
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  文件夹图标：飞牛站点显示，点开按分享名称列出快乐源泉 TXT 里的分享地址，其他网站自动收起
@@ -214,7 +214,19 @@
             return x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4;
         }
 
+        var probed = 0;
         window.addEventListener('touchstart', function (e) {
+            try {
+                if (probed < 3) {
+                    probed++;
+                    var bb = wrap.querySelector('.b');
+                    var tt = wrap.querySelector('.t');
+                    var t0 = e.touches && e.touches[0];
+                    var inside = t0 ? hitBtn(t0.clientX, t0.clientY) : false;
+                    if (bb) bb.style.background = inside ? '#00c853' : '#ff2d55';
+                    if (tt) tt.textContent = (inside ? 'IN' : 'OUT') + ':' + Math.round(t0 ? t0.clientX : -1) + ',' + Math.round(t0 ? t0.clientY : -1);
+                }
+            } catch (er) {}
             var t = e.touches && e.touches[0];
             if (!t || !hitBtn(t.clientX, t.clientY)) return;
             lastTouch = Date.now();
