@@ -1,15 +1,15 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      1.3.3
+// @version      1.4.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
-// @description  文件夹图标：飞牛站点显示，点开按分享名称列出快乐源泉 TXT 里的分享地址，其他网站自动收起
+// @description  文件夹图标：飞牛站点显示，自动同步飞牛分享里的 TXT 清单（直播地址.txt），点条目直接打开分享页
 // @run-at       document-end
 // @match        https://5ddd.com/*
 // @match        https://*.5ddd.com/*
 // @include      *
-// @grant        none
+// @grant        GM_xmlhttpRequest
 // ==/UserScript==
 
 (function () {
@@ -19,21 +19,141 @@
     if (window.__klYQ) return;
     window.__klYQ = 1;
 
-    var LINKS_URL = 'https://tianxinshanbian.github.io/via-scripts/kuaile-links.txt';
+    /* ============ 数据源：飞牛分享里的 TXT ============
+       脚本直接读分享目录下的 .txt，把里面的分享地址列出来。
+       名称取 TXT 文件名，条目依次编号。
+    ================================================= */
+    var TXT_SRC = [
+        { url: 'https://5ddd.com/xiaoying113/s/f2768912fcbf4b32be', label: '直播地址' }
+    ];
+
+    var STATIC_URL = 'https://tianxinshanbian.github.io/via-scripts/kuaile-links.txt';
 
     var LIST = [
         { name: '2026-12-07 分享', url: 'https://5ddd.com/xiaoying113/s/8f1d33584c9043948a' },
         { name: '相册分享', url: 'https://5ddd.com/xiaoying113/s/51b659e1395744fcb5' },
         { name: '直播分享', url: 'https://5ddd.com/xiaoying113/s/e955e32b52504c87a7' }
     ];
+    var SRC_INFO = '内置清单';
 
-    function esc(s) {
-        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    /* ---------- md5（签名用） ---------- */
+    function utf8Bytes(s) {
+        var out = [], i, c;
+        for (i = 0; i < s.length; i++) {
+            c = s.charCodeAt(i);
+            if (c < 0x80) out.push(c);
+            else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+            else if (c < 0xd800 || c >= 0xe000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+            else {
+                i++;
+                c = 0x10000 + (((c & 0x3ff) << 10) | (s.charCodeAt(i) & 0x3ff));
+                out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+            }
+        }
+        return out;
     }
 
-    function parseLinks(text) {
-        var out = [], lines = String(text).split(/\r?\n/);
-        for (var i = 0; i < lines.length; i++) {
+    var MD5_T = [];
+    (function () { for (var i = 0; i < 64; i++) MD5_T[i] = (Math.abs(Math.sin(i + 1)) * 4294967296) | 0; })();
+
+    function md5(str) {
+        var b = utf8Bytes(String(str)), len = b.length;
+        var words = [], i;
+        for (i = 0; i < len; i++) words[i >> 2] = (words[i >> 2] || 0) | (b[i] << ((i % 4) * 8));
+        words[i >> 2] = (words[i >> 2] || 0) | (0x80 << ((i % 4) * 8));
+        var nblk = ((len + 8) >> 6) + 1;
+        while (words.length < nblk * 16) words.push(0);
+        words[nblk * 16 - 2] = len * 8;
+
+        var a0 = 1732584193, b0 = -271733879, c0 = -1732584194, d0 = 271733878;
+        function rotl(x, n) { return (x << n) | (x >>> (32 - n)); }
+        function add() {
+            var s = 0, j;
+            for (j = 0; j < arguments.length; j++) s = (s + arguments[j]) | 0;
+            return s;
+        }
+        var S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+        var g;
+        for (i = 0; i < nblk; i++) {
+            var olda = a0, oldb = b0, oldc = c0, oldd = d0;
+            for (g = 0; g < 64; g++) {
+                var f, kk, sh;
+                if (g < 16) { f = (b0 & c0) | (~b0 & d0); kk = g; }
+                else if (g < 32) { f = (b0 & d0) | (c0 & ~d0); kk = (5 * g + 1) % 16; }
+                else if (g < 48) { f = b0 ^ c0 ^ d0; kk = (3 * g + 5) % 16; }
+                else { f = c0 ^ (b0 | ~d0); kk = (7 * g) % 16; }
+                sh = S[(g >> 4) * 4 + (g % 4)];
+                var tmp = d0;
+                d0 = c0;
+                c0 = b0;
+                b0 = add(b0, rotl(add(a0, f, MD5_T[g], words[i * 16 + kk] || 0), sh));
+                a0 = tmp;
+            }
+            a0 = add(a0, olda); b0 = add(b0, oldb); c0 = add(c0, oldc); d0 = add(d0, oldd);
+        }
+        function hex(n) {
+            var s = '', j, t;
+            for (j = 0; j < 4; j++) {
+                t = (n >>> (j * 8)) & 0xff;
+                s += (t < 16 ? '0' : '') + t.toString(16);
+            }
+            return s;
+        }
+        return hex(a0) + hex(b0) + hex(c0) + hex(d0);
+    }
+
+    var SIGN_PREFIX = 'NDzZTVxnRKP8Z0jXg1VAMonaG8akvh';
+    var SIGN_KEY = '814&d6470861a4cfbbb4fe2fd3f$6581f6';
+
+    function authx(path, body) {
+        var ts = Date.now();
+        var nonce = String(ts % 900000 + 100000);
+        var sign = md5([SIGN_PREFIX, path, nonce, String(ts), md5(body), SIGN_KEY].join('_'));
+        return 'nonce=' + nonce + '&timestamp=' + ts + '&sign=' + sign;
+    }
+
+    /* ---------- 请求封装：优先 GM_xmlhttpRequest（不受跨域限制） ---------- */
+    function http(method, url, headers, data) {
+        return new Promise(function (resolve, reject) {
+            if (typeof GM_xmlhttpRequest === 'function') {
+                try {
+                    GM_xmlhttpRequest({
+                        method: method,
+                        url: url,
+                        headers: headers || {},
+                        data: data,
+                        timeout: 15000,
+                        onload: function (r) { resolve({ status: r.status, text: r.responseText || '' }); },
+                        onerror: function () { reject(new Error('network')); },
+                        ontimeout: function () { reject(new Error('timeout')); }
+                    });
+                    return;
+                } catch (e) {}
+            }
+            var opt = { method: method, headers: headers || {}, credentials: 'omit' };
+            if (data) opt.body = data;
+            fetch(url, opt).then(function (r) {
+                return r.text().then(function (t) { resolve({ status: r.status, text: t }); });
+            }).catch(reject);
+        });
+    }
+
+    function parseShare(url) {
+        var m = String(url).match(/\/s\/([0-9A-Za-z]+)/);
+        var sid = m ? m[1] : '';
+        var fnId = '';
+        var sub = String(url).match(/^https?:\/\/([^\/]+)\.5ddd\.com\//i);
+        if (sub) fnId = sub[1];
+        else {
+            var p = String(url).match(/^https?:\/\/[^\/]+\/([^\/]+)\/s\//i);
+            if (p) fnId = p[1];
+        }
+        return { sid: sid, origin: fnId ? ('https://' + fnId + '.5ddd.com') : '' };
+    }
+
+    function parseLinks(text, label) {
+        var out = [], lines = String(text).split(/\r?\n/), i;
+        for (i = 0; i < lines.length; i++) {
             var ln = lines[i].replace(/^\uFEFF/, '').trim();
             if (!ln || ln.charAt(0) === '#') continue;
             var name = '', url = '';
@@ -41,36 +161,122 @@
             if (p > 0) { name = ln.slice(0, p).trim(); url = ln.slice(p + 1).trim(); }
             else { url = ln; }
             if (!/^https?:\/\//i.test(url)) continue;
-            var dup = false;
-            for (var k = 0; k < out.length; k++) if (out[k].url === url) { dup = true; break; }
+            var dup = false, k;
+            for (k = 0; k < out.length; k++) if (out[k].url === url) { dup = true; break; }
             if (dup) continue;
-            if (!name) name = '分享 ' + (out.length + 1);
+            if (!name) name = (label || '分享') + ' ' + (out.length + 1);
             out.push({ name: name, url: url });
         }
         return out;
     }
 
-    var __klLastFetch = 0;
-    function loadLinks(force) {
-        if (typeof fetch !== 'function') return;
-        var __now = Date.now();
-        if (!force && __now - __klLastFetch < 30000) return;
-        __klLastFetch = __now;
-        try {
-            fetch(LINKS_URL + '?t=' + Date.now(), { cache: 'no-store', credentials: 'omit' })
-                .then(function (r) { return r.ok ? r.text() : null; })
-                .then(function (t) {
-                    if (!t) return;
-                    var arr = parseLinks(t);
-                    if (!arr.length) return;
-                    LIST = arr;
-                    var grid = document.getElementById('__klYQgrid');
-                    if (grid) renderGrid(grid);
-                })
-                .catch(function () {});
-        } catch (e) {}
+    /* ---------- 读一份 TXT 分享 ---------- */
+    function readTxtShare(src) {
+        var info = parseShare(src.url);
+        if (!info.sid || !info.origin) return Promise.reject(new Error('bad url'));
+        var token = '';
+        var p1 = '/s/' + info.sid + '/api/v1/share/pwd';
+        var b1 = JSON.stringify({ shareId: info.sid, passwd: null });
+
+        return http('POST', info.origin + p1, {
+            'Content-Type': 'application/json',
+            'auth': '0000000000000000',
+            'authx': authx(p1, b1),
+            'Accept': 'application/json'
+        }, b1).then(function (r) {
+            var j = JSON.parse(r.text);
+            if (!j || j.code !== 0 || !j.data || !j.data.token) throw new Error('pwd ' + (j && j.code));
+            token = j.data.token;
+
+            var p2 = '/s/' + info.sid + '/api/v1/share/list';
+            var b2 = JSON.stringify({ shareId: info.sid, path: '', fileId: 0 });
+            return http('POST', info.origin + p2, {
+                'Content-Type': 'application/json',
+                'auth': token,
+                'authx': authx(p2, b2),
+                'Accept': 'application/json'
+            }, b2);
+        }).then(function (r) {
+            var j = JSON.parse(r.text);
+            var files = (j && j.data && j.data.files) || [];
+            var txts = files.filter(function (f) { return !f.isDir && /\.txt$/i.test(f.file || ''); });
+            if (!txts.length) throw new Error('no txt');
+
+            var acc = [];
+            return txts.reduce(function (chain, f) {
+                return chain.then(function () {
+                    var p3 = '/s/' + info.sid + '/api/v1/share/download';
+                    var b3 = JSON.stringify({
+                        files: [{ path: '/' + f.file, fileId: f.fileId, name: f.file }],
+                        shareId: info.sid,
+                        downloadFilename: 'kuaile.zip'
+                    });
+                    return http('POST', info.origin + p3, {
+                        'Content-Type': 'application/json',
+                        'auth': token,
+                        'authx': authx(p3, b3),
+                        'Accept': 'application/json'
+                    }, b3).then(function (r2) {
+                        var j2 = JSON.parse(r2.text);
+                        if (!j2 || j2.code !== 0 || !j2.data || !j2.data.path) return;
+                        return http('GET', info.origin + j2.data.path, {
+                            'auth': token,
+                            'Cookie': info.sid + '=' + token
+                        }).then(function (r3) {
+                            acc.push({ file: f.file, text: r3.text });
+                        });
+                    });
+                });
+            }, Promise.resolve()).then(function () {
+                if (!acc.length) throw new Error('empty');
+                return acc;
+            });
+        });
     }
 
+    var txtLoading = false, txtCheckedAt = 0;
+
+    function syncTxt(force) {
+        if (txtLoading) return;
+        if (!force && Date.now() - txtCheckedAt < 60000) return;
+        txtLoading = true;
+        txtCheckedAt = Date.now();
+
+        var all = [];
+        TXT_SRC.reduce(function (chain, src) {
+            return chain.then(function () {
+                return readTxtShare(src).then(function (arr) {
+                    var i;
+                    for (i = 0; i < arr.length; i++) {
+                        var label = src.label || String(arr[i].file).replace(/\.txt$/i, '');
+                        var got = parseLinks(arr[i].text, label);
+                        all = all.concat(got);
+                    }
+                }).catch(function () {});
+            });
+        }, Promise.resolve()).then(function () {
+            txtLoading = false;
+            if (!all.length) { refreshPanel(); return; }
+            var seen = {}, uniq = [], i;
+            for (i = 0; i < all.length; i++) {
+                if (seen[all[i].url]) continue;
+                seen[all[i].url] = 1;
+                uniq.push(all[i]);
+            }
+            LIST = uniq;
+            SRC_INFO = 'TXT 同步 ' + uniq.length + ' 条';
+            refreshPanel();
+        });
+    }
+
+    function refreshPanel() {
+        var grid = document.getElementById('__klYQgrid');
+        if (grid) renderGrid(grid);
+        var meta = document.getElementById('__klYQmeta');
+        if (meta) meta.textContent = SRC_INFO;
+    }
+
+    /* ---------- 显示条件 ---------- */
     var FN_HOST_RE = /(^|\.)5ddd\.com$/i;
     var HOST = location.hostname || '';
     var isFn = FN_HOST_RE.test(HOST);
@@ -93,11 +299,9 @@
         '#__klYQbtn:active .b{transform:scale(.93);}' +
         '#__klYQbtn .t{font:600 10px/1.15 ' + FONT + ';color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.55);' +
         'white-space:nowrap;opacity:.95;max-width:64px;overflow:hidden;text-overflow:ellipsis;}' +
-
         '#__klYQmask{position:fixed;inset:0;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;' +
         'transition:opacity .22s;z-index:2147483601;}' +
         '#__klYQmask.on{opacity:1;pointer-events:auto;}' +
-
         '#__klYQsheet{position:fixed;left:0;right:0;bottom:0;background:#151821;color:#e8eaed;' +
         'border-radius:20px 20px 0 0;box-shadow:0 -8px 28px rgba(0,0,0,.5);transform:translateY(106%);' +
         'transition:transform .28s cubic-bezier(.22,.9,.3,1);z-index:2147483602;max-height:78vh;' +
@@ -126,11 +330,15 @@
         'font-size:13px;font-family:' + FONT + ';}' +
         '#__klYQbar button:active{background:#2b3348;}';
 
+    function esc(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
     function renderGrid(grid) {
         var here = location.href.split('#')[0];
         if (!LIST.length) { grid.innerHTML = '<div class="em">还没有分享地址</div>'; return; }
-        var html = '';
-        for (var i = 0; i < LIST.length; i++) {
+        var html = '', i;
+        for (i = 0; i < LIST.length; i++) {
             var it = LIST[i];
             var cur = it.url.split('#')[0] === here ? ' cur' : '';
             html += '<div class="cd' + cur + '" data-u="' + esc(it.url) + '">' +
@@ -179,45 +387,12 @@
 
         function onUp() { if (!start) return; if (!moved) toggleQuiet(); start = null; }
 
-        wrap.addEventListener('touchstart', function (e) {
-            lastTouch = Date.now();
-            var t = e.touches[0];
-            if (t) onDown(t.clientX, t.clientY);
-        }, { passive: true });
-
-        wrap.addEventListener('touchmove', function (e) {
-            lastTouch = Date.now();
-            var t = e.touches[0];
-            if (!t) return;
-            onMove(t.clientX, t.clientY);
-            if (moved && e.cancelable) e.preventDefault();
-        }, { passive: false });
-
-        wrap.addEventListener('touchend', function () { lastTouch = Date.now(); onUp(); });
-        wrap.addEventListener('touchcancel', function () { start = null; });
-
-        wrap.addEventListener('mousedown', function (e) {
-            if (Date.now() - lastTouch < 900) return;
-            onDown(e.clientX, e.clientY);
-        });
-        wrap.addEventListener('mousemove', function (e) {
-            if (Date.now() - lastTouch < 900) return;
-            if (start) onMove(e.clientX, e.clientY);
-        });
-        wrap.addEventListener('mouseup', function () { if (Date.now() - lastTouch < 900) return; onUp(); });
-
-        wrap.addEventListener('click', function (e) {
-            e.preventDefault();
-            e.stopPropagation();
-            if (!moved) toggleQuiet();
-        });
-
-        /* 顶层捕获：飞牛页面会拦截事件，元素自身收不到触摸，这里在 window 捕获阶段先截 */
         function hitBtn(x, y) {
             var r = wrap.getBoundingClientRect();
             return x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4;
         }
 
+        /* 飞牛页面在捕获阶段拦截事件，必须在 window 捕获阶段接管 */
         window.addEventListener('touchstart', function (e) {
             var t = e.touches && e.touches[0];
             if (!t || !hitBtn(t.clientX, t.clientY)) return;
@@ -235,7 +410,7 @@
             if (moved && e.cancelable) e.preventDefault();
         }, { capture: true, passive: false });
 
-        window.addEventListener('touchend', function (e) {
+        window.addEventListener('touchend', function () {
             if (!start) return;
             lastTouch = Date.now();
             onUp();
@@ -247,20 +422,6 @@
             e.stopPropagation();
             if (!moved) toggleQuiet();
         }, { capture: true });
-
-        // 自检：图标中心是否真的能接到触摸（被上层元素挡住时把挡路的元素写在标签上）
-        setTimeout(function () {
-            try {
-                var r = wrap.getBoundingClientRect();
-                if (r.width < 8) return;
-                var el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-                if (!el || !wrap.contains(el)) {
-                    var tag = el ? (el.tagName + ('#' + (el.id || '')) + '.' + String(el.className || '').slice(0, 12)) : 'null';
-                    var t = wrap.querySelector('.t');
-                    if (t) t.textContent = '挡:' + tag.slice(0, 12);
-                }
-            } catch (e) {}
-        }, 1500);
     }
 
     function openPanel() {
@@ -276,7 +437,7 @@
             '<div id="__klYQmain">' +
               '<div id="__klYQhead"><div id="__klYQtitle">快乐源泉</div>' +
                 '<button id="__klYQclose">✕</button></div>' +
-              '<div id="__klYQmeta">点条目直接打开分享页</div>' +
+              '<div id="__klYQmeta"></div>' +
               '<div id="__klYQgrid"></div>' +
               '<div id="__klYQbar"><button id="__klYQbarClose">关闭</button></div>' +
             '</div>';
@@ -285,8 +446,10 @@
         document.body.appendChild(mask);
 
         var grid = sheet.querySelector('#__klYQgrid');
+        var meta = sheet.querySelector('#__klYQmeta');
+        meta.textContent = SRC_INFO;
         renderGrid(grid);
-        loadLinks(true);
+        syncTxt(true);
 
         function close() {
             sheet.classList.remove('on');
@@ -307,7 +470,6 @@
             if (u.split('#')[0] !== location.href.split('#')[0]) location.href = u;
         });
 
-        // 触发过渡
         mask.offsetHeight;
         mask.classList.add('on');
         sheet.classList.add('on');
@@ -326,9 +488,9 @@
     }
 
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function () { mount(); loadLinks(); }, { once: true });
+        document.addEventListener('DOMContentLoaded', function () { mount(); syncTxt(false); }, { once: true });
     } else {
         mount();
-        loadLinks();
+        syncTxt(false);
     }
 })();
