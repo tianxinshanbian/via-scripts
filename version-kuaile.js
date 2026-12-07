@@ -1,1 +1,1 @@
-window.__VIA_UPD_KUAILE = {"version": "1.3.0", "url": "https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js", "size": 13671, "md5": "afed2d12f03f5ef46a5e63614c8dfe9c", "nas": "", "updated_at": "2026-12-07 19:22:17"};
+window.__VIA_UPD_KUAILE = {"version": "1.3.1", "url": "https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js", "size": 15107, "md5": "6f9fbdf2411b7a27ab078d9c1aa49489", "nas": "", "updated_at": "2026-12-07 19:27:34"};
