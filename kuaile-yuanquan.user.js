@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      1.3.0
+// @version      1.3.1
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  文件夹图标：飞牛站点显示，点开按分享名称列出快乐源泉 TXT 里的分享地址，其他网站自动收起
@@ -207,6 +207,42 @@
             e.stopPropagation();
             if (!moved) toggleQuiet();
         });
+
+        /* 顶层捕获：飞牛页面会拦截事件，元素自身收不到触摸，这里在 window 捕获阶段先截 */
+        function hitBtn(x, y) {
+            var r = wrap.getBoundingClientRect();
+            return x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4;
+        }
+
+        window.addEventListener('touchstart', function (e) {
+            var t = e.touches && e.touches[0];
+            if (!t || !hitBtn(t.clientX, t.clientY)) return;
+            lastTouch = Date.now();
+            onDown(t.clientX, t.clientY);
+            if (e.cancelable) e.preventDefault();
+        }, { capture: true, passive: false });
+
+        window.addEventListener('touchmove', function (e) {
+            if (!start) return;
+            var t = e.touches && e.touches[0];
+            if (!t) return;
+            lastTouch = Date.now();
+            onMove(t.clientX, t.clientY);
+            if (moved && e.cancelable) e.preventDefault();
+        }, { capture: true, passive: false });
+
+        window.addEventListener('touchend', function (e) {
+            if (!start) return;
+            lastTouch = Date.now();
+            onUp();
+        }, { capture: true });
+
+        window.addEventListener('click', function (e) {
+            if (!hitBtn(e.clientX, e.clientY)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (!moved) toggleQuiet();
+        }, { capture: true });
 
         // 自检：图标中心是否真的能接到触摸（被上层元素挡住时把挡路的元素写在标签上）
         setTimeout(function () {
