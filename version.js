@@ -1,1 +1,1 @@
-window.__VIA_UPD__ = {"version": "8.1.8", "url": "https://tianxinshanbian.github.io/via-scripts/shiguang-jiexi.user.js", "size": 74134, "md5": "e270090e78d16fb3d47d7ef8a02d583e", "nas": "", "updated_at": "2026-11-27 15:15:00"};
+window.__VIA_UPD__ = {"version": "8.1.9", "url": "https://tianxinshanbian.github.io/via-scripts/shiguang-jiexi.user.js", "size": 74681, "md5": "1dbe44fa9e1708cfe70787aa76603580", "nas": "", "updated_at": "2026-12-07 15:27:19"};
