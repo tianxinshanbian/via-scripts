@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      1.1.0
+// @version      1.1.1
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  Via 首页与飞牛站点显示「快乐源泉」文件夹图标，点开可选择相册分享地址；其他网站自动收起
@@ -82,6 +82,7 @@
 
         var pos = null;
         try { pos = JSON.parse(localStorage.getItem(POS_KEY) || 'null'); } catch (e) {}
+        if (pos && pos.v !== 2) pos = null;   // 旧版记忆的位置不可靠，丢弃后走默认（贴右）
         if (pos && typeof pos.l === 'number' && vw() > 200) {
             wrap.style.left = Math.max(0, Math.min(pos.l, vw() - 62)) + 'px';
             wrap.style.top = Math.max(0, Math.min(pos.t, vh() - 80)) + 'px';
@@ -115,7 +116,7 @@
             if (!start) return;
             if (moved) {
                 var r = wrap.getBoundingClientRect();
-                try { localStorage.setItem(POS_KEY, JSON.stringify({ l: Math.round(r.left), t: Math.round(r.top) })); } catch (err) {}
+                try { localStorage.setItem(POS_KEY, JSON.stringify({ v: 2, l: Math.round(r.left), t: Math.round(r.top) })); } catch (err) {}
             } else {
                 togglePanel();
             }
