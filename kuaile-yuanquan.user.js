@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      1.2.1
+// @version      1.2.2
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  文件夹图标：Via 首页与飞牛站点显示，点开按分享名称列出快乐源泉 TXT 里的分享地址，其他网站自动收起
@@ -131,7 +131,15 @@
 
         document.body.appendChild(wrap);
 
-        var start = null, moved = false, lastTouch = 0;
+        var start = null, moved = false, lastTouch = 0, lastToggle = 0;
+
+        // touch 与 click 两条通道都指向这里，350ms 内只认一次，避免"开了又关"
+        function toggleQuiet() {
+            var now = Date.now();
+            if (now - lastToggle < 350) return;
+            lastToggle = now;
+            togglePanel();
+        }
 
         function onDown(x, y) {
             var r = wrap.getBoundingClientRect();
@@ -153,7 +161,7 @@
 
         function onUp() {
             if (!start) return;
-            if (!moved) togglePanel();
+            if (!moved) toggleQuiet();
             start = null;
         }
 
@@ -189,6 +197,13 @@
         wrap.addEventListener('mouseup', function () {
             if (Date.now() - lastTouch < 900) return;
             onUp();
+        });
+
+        // 兜底通道：Via 偶尔吞掉 touchend，click 一定到
+        wrap.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!moved) toggleQuiet();
         });
     }
 
