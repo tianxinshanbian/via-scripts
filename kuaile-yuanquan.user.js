@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      2.0.0
+// @version      2.1.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -29,7 +29,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '2.0.0';
+    var VERSION = '2.1.0';
 
     /* ============================================================
        一、存储
@@ -948,7 +948,8 @@
 
         '#__kqSheet{position:fixed;left:0;right:0;bottom:0;background:#14161c;color:#e9e6dd;border-radius:20px 20px 0 0;' +
         'box-shadow:0 -8px 28px rgba(0,0,0,.55);transform:translateY(102%);transition:transform .26s cubic-bezier(.22,.9,.3,1);' +
-        'z-index:2147483501;height:82vh;max-height:82vh;display:flex;flex-direction:column;pointer-events:auto;font-family:' + FONT + ';' +
+        'z-index:2147483501;height:100vh;height:100dvh;max-height:100vh;max-height:100dvh;' +
+        'display:flex;flex-direction:column;pointer-events:auto;font-family:' + FONT + ';' +
         'padding-bottom:env(safe-area-inset-bottom,0px);}' +
         '#__kqSheet.on{transform:translateY(0);}' +
 
@@ -1004,7 +1005,7 @@
         '#__kqView{position:fixed;inset:0;background:#000;z-index:2147483600;display:flex;align-items:center;justify-content:center;' +
         'touch-action:none;font-family:' + FONT + ';}' +
         '#__kqView img{max-width:100%;max-height:100%;object-fit:contain;display:block;}' +
-        '#__kqView video{max-width:100%;max-height:100%;background:#000;}' +
+        '#__kqView video{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;background:#000;}' +
         '#__kqVTop{position:absolute;left:0;right:0;top:0;padding:calc(8px + env(safe-area-inset-top,0px)) 14px 14px;' +
         'display:flex;align-items:center;gap:10px;color:#e9e6dd;font-size:12px;' +
         'background:linear-gradient(180deg,rgba(0,0,0,.72),rgba(0,0,0,0));z-index:2;}' +
@@ -1224,11 +1225,10 @@
         return null;
     }
 
-    function triggerDownload(url, name) {
+    function openUrl(url) {
         try {
             var a = document.createElement('a');
             a.href = url;
-            a.download = name || '';
             a.rel = 'noopener';
             a.target = '_blank';
             a.style.display = 'none';
@@ -1238,7 +1238,50 @@
         } catch (e) { }
     }
 
-    var DL_MAX = 60;
+    /** 真正落盘：先把字节取回来，再交给 a[download]，这样才不依赖 Cookie */
+    function saveBlob(blob, name) {
+        var url;
+        try { url = URL.createObjectURL(blob); } catch (e) { return false; }
+        try {
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = name || 'download';
+            a.rel = 'noopener';
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(function () {
+                if (a.parentNode) a.parentNode.removeChild(a);
+                try { URL.revokeObjectURL(url); } catch (e) { }
+            }, 60000);
+            return true;
+        } catch (e) {
+            try { URL.revokeObjectURL(url); } catch (e2) { }
+            return false;
+        }
+    }
+
+    function triggerDownload(url, name) {
+        openUrl(url);
+    }
+
+    /** 取一个条目的字节并保存；取不到就退回打开链接 */
+    function saveEntry(it) {
+        var sid = it.s.sid, tok = it.s.token;
+        return it.s.downloadPath(it.e, it.e.name).then(function (u) {
+            if (it.e.size && it.e.size > 150 * 1024 * 1024) { openUrl(u); return 'link'; }
+            return binGet(u, {
+                'Cookie': sid + '=' + tok,
+                'user-agent': UA
+            }).then(function (b) {
+                if (b && b.size && saveBlob(b, it.e.name)) return 'blob';
+                openUrl(u);
+                return 'link';
+            });
+        });
+    }
+
+    var DL_MAX = 30;
 
     function downloadEntries(items, label) {
         if (DL.busy) { showToast('正在准备上一批'); return; }
@@ -1249,20 +1292,21 @@
         }
         DL.busy = true;
         showToast('准备 ' + items.length + ' 个文件…');
-        var i = 0;
+        var i = 0, okN = 0, failN = 0;
         function next() {
             if (i >= items.length) {
                 DL.busy = false;
-                showToast('已交给下载器 ' + items.length + ' 个');
+                showToast('完成 ' + okN + ' 个' + (failN ? ('，失败 ' + failN + ' 个') : ''));
                 return;
             }
             var it = items[i++];
-            it.s.downloadPath(it.e, it.e.name).then(function (u) {
-                triggerDownload(u, it.e.name);
+            showToast('正在保存 ' + i + '/' + items.length);
+            saveEntry(it).then(function () {
+                okN++;
             }).catch(function () {
-                showToast('「' + (i) + '」取地址失败');
+                failN++;
             }).then(function () {
-                setTimeout(next, 900);
+                setTimeout(next, 700);
             });
         }
         next();
@@ -1358,8 +1402,10 @@
         root.querySelector('#__kqVd').onclick = function () {
             var it = VW.list[VW.idx];
             if (!it) return;
-            it.s.downloadPath(it.e, it.e.name).then(function (u) { triggerDownload(u, it.e.name); })
-                .catch(function () { showToast('取下载地址失败'); });
+            showToast('正在保存…');
+            saveEntry(it).then(function (m) {
+                showToast(m === 'blob' ? '已保存' : '已交给浏览器');
+            }).catch(function () { showToast('保存失败'); });
         };
         root.querySelector('#__kqVdl').onclick = root.querySelector('#__kqVd').onclick;
 
@@ -1381,8 +1427,13 @@
         var it = VW.list[idx];
         var gen = ++VW.gen;
 
-        var old = root.querySelector('img, video');
-        if (old && old.parentNode) old.parentNode.removeChild(old);
+        var olds = root.querySelectorAll('img, video');
+        for (var oi = 0; oi < olds.length; oi++) {
+            var oe = olds[oi];
+            try { if (oe.pause) oe.pause(); } catch (e) { }
+            try { if (oe.src && oe.src.indexOf('blob:') === 0) URL.revokeObjectURL(oe.src); } catch (e) { }
+            if (oe.parentNode) oe.parentNode.removeChild(oe);
+        }
         var hint = root.querySelector('#__kqVHint');
         hint.style.display = 'block';
         hint.textContent = '加载中…';
@@ -1426,37 +1477,67 @@
         it.s.downloadPath(it.e, it.e.name).then(function (u) {
             if (gen !== VW.gen) return;
             var v = document.createElement('video');
-            v.src = u;
             v.controls = true;
             v.playsInline = true;
             v.setAttribute('webkit-playsinline', 'true');
             v.setAttribute('x5-playsinline', 'true');
-            v.preload = 'metadata';
-            v.onloadedmetadata = function () { if (gen === VW.gen) hint.style.display = 'none'; };
+            v.setAttribute('preload', 'auto');
+            v.style.cssText = 'width:100%;height:100%;object-fit:contain;background:#000;';
 
-            var triedBlob = false;
-            v.onerror = function () {
-                if (gen !== VW.gen || triedBlob) return;
-                triedBlob = true;
-                if (it.e.size && it.e.size > 80 * 1024 * 1024) {
-                    hint.textContent = '文件较大，建议点下方下载后用播放器看';
+            var settled = false;
+            var timer = null;
+            function stopTimer() { if (timer) { clearTimeout(timer); timer = null; } }
+
+            function toBlob() {
+                if (gen !== VW.gen) return;
+                if (it.e.size && it.e.size > 120 * 1024 * 1024) {
+                    hint.textContent = '文件较大，请点下方下载后播放';
                     return;
                 }
-                hint.textContent = '正在缓冲…';
+                hint.textContent = '正在中转…';
                 binGet(u, {
                     'Cookie': it.s.sid + '=' + it.s.token,
                     'user-agent': UA
                 }).then(function (b) {
                     if (gen !== VW.gen) return;
-                    if (!b || !b.size) { hint.textContent = '播不了，点下方下载'; return; }
+                    if (!b || !b.size) { hint.textContent = '播不了，请点下方下载'; return; }
                     var bu;
-                    try { bu = URL.createObjectURL(b); } catch (e) { hint.textContent = '播不了，点下方下载'; return; }
+                    try { bu = URL.createObjectURL(b); } catch (e) { hint.textContent = '播不了，请点下方下载'; return; }
                     v.src = bu;
-                    try { v.load(); v.play(); } catch (e) { }
+                    try { v.load(); } catch (e) { }
+                    hint.textContent = '已中转，点播放';
+                    setTimeout(function () { try { v.play(); } catch (e) { } }, 250);
+                }).catch(function () {
+                    if (gen === VW.gen) hint.textContent = '播不了，请点下方下载';
                 });
+            }
+
+            v.onloadedmetadata = function () {
+                settled = true;
+                stopTimer();
+                if (gen === VW.gen) hint.style.display = 'none';
+            };
+            v.onerror = function () {
+                stopTimer();
+                if (v.src && v.src.indexOf('blob:') === 0) {
+                    if (gen === VW.gen) hint.textContent = '这个编码浏览器解不了，请下载播放';
+                    return;
+                }
+                if (settled) return;
+                settled = true;
+                toBlob();
             };
 
+            v.src = u;
             root.appendChild(v);
+
+            // 直连拿不到时 video 不会报错，只会一直挂着 —— 7 秒后强制走中转
+            timer = setTimeout(function () {
+                if (settled || gen !== VW.gen) return;
+                settled = true;
+                toBlob();
+            }, 7000);
+
             setTimeout(function () {
                 if (gen === VW.gen) { try { v.play(); } catch (e) { } }
             }, 300);
