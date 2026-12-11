@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.7.0
+// @version      3.8.1
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.7.0'
+    var VERSION = '3.8.1'
 
     /* ============================================================
        一、存储
@@ -1253,13 +1253,19 @@
         'font-size:12.5px;white-space:nowrap;max-width:62vw;overflow:hidden;text-overflow:ellipsis;}' +
         '.kq-chip.on{background:#2b2410;border-color:#c9a227;color:#f0d98c;}' +
 
-        '#__kqGrid{flex:none;max-height:54vh;max-height:54dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 10px 10px;display:block;}' +
-        '.kq-ent{display:flex;align-items:center;gap:11px;padding:15px 14px;margin-bottom:9px;border-radius:12px;' +
-        'background:#1b1f27;color:#e6eaf2;font-size:15px;}' +
-        '.kq-ent:active{background:#282f3c;}' +
-        '.kq-eic{font-size:19px;flex:none;line-height:1;}' +
-        '.kq-enm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
-        '.kq-ear{flex:none;color:#6d7381;font-size:20px;line-height:1;}' +
+        '#__kqGrid{flex:none;max-height:58vh;max-height:58dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;' +
+        'padding:4px 10px 12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(142px,1fr));' +
+        'gap:9px;align-content:start;}' +
+        '.kq-ent{display:flex;flex-direction:column;gap:9px;padding:12px 12px 13px;border-radius:14px;height:100%;' +
+        'background:linear-gradient(158deg,#232833 0%,#1a1e26 100%);border:1px solid #2a303c;color:#e6eaf2;' +
+        'box-sizing:border-box;min-width:0;}' +
+        '.kq-ent:active{background:#2a303c;border-color:#3a4152;transform:scale(.985);}' +
+        '.kq-eic{width:34px;height:34px;border-radius:11px;flex:none;display:flex;align-items:center;' +
+        'justify-content:center;background:linear-gradient(142deg,#d3ab32,#8a6b16);color:#1a1408;' +
+        'box-shadow:0 3px 10px rgba(201,162,39,.22);}' +
+        '.kq-eic.lk{background:linear-gradient(142deg,#3c465c,#222a38);color:#9ba4b6;box-shadow:none;}' +
+        '.kq-enm{font-size:13.5px;line-height:1.36;color:#e4e8f0;word-break:break-word;' +
+        'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}' +
         '.kq-row{display:flex;align-items:center;gap:8px;padding:11px 10px;margin-bottom:6px;border-radius:9px;' +
         'background:#1b1f27;color:#dfe3ec;font-size:13px;}' +
         '.kq-row:active{background:#262c38;}' +
@@ -1400,6 +1406,18 @@
             '<span class="kq-rg">\u2197</span></div>';
     }
 
+    var FOLDER_SVG = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4L11 8.5h8.5A1.5 1.5 0 0 1 21 10v8.5A1.5 1.5 0 0 1 19.5 20h-15A1.5 1.5 0 0 1 3 18.5z"/></svg>';
+    var LOCK_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10.5" rx="2.2"/><path d="M8 10V7.2a4 4 0 0 1 8 0V10"/></svg>';
+
+    /** 去掉飞牛在名称后面拼的「等N项」以及多余空白 */
+    function cleanShareName(v) {
+        var t = String(v == null ? '' : v);
+        t = t.replace(/\s*\u7B49\s*\d+\s*\u9879\s*$/, '');
+        t = t.replace(/\s*\u7B49\s*\d+\s*\u4E2A\s*\u9879\u76EE\s*$/, '');
+        t = t.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+        return t;
+    }
+
     function renderEntries() {
         var grid = document.getElementById('__kqGrid');
         if (!grid) return;
@@ -1408,15 +1426,14 @@
             grid.innerHTML = '<div id="__kqEmpty">\u6B63\u5728\u8BFB\u6E05\u5355\u2026</div>';
             return;
         }
-        var html = '', i, e, nm, ic;
+        var html = '', i, e, nm;
         for (i = 0; i < list.length; i++) {
             e = list[i];
-            nm = (e.name || '').trim() || e.label || ('\u5206\u4EAB ' + (i + 1));
-            ic = e.locked ? '\uD83D\uDD12' : '\uD83D\uDCC1';
+            nm = cleanShareName(e.name) || cleanShareName(e.label) || ('\u5206\u4EAB ' + (i + 1));
             html += '<div class="kq-ent" data-href="' + esc(e.url) + '">' +
-                '<span class="kq-eic">' + ic + '</span>' +
-                '<span class="kq-enm">' + esc(nm) + '</span>' +
-                '<span class="kq-ear">\u203A</span></div>';
+                '<span class="kq-eic' + (e.locked ? ' lk' : '') + '">' +
+                (e.locked ? LOCK_SVG : FOLDER_SVG) + '</span>' +
+                '<span class="kq-enm">' + esc(nm) + '</span></div>';
         }
         grid.innerHTML = html;
     }
@@ -2853,7 +2870,16 @@
             '<div class="kqd-hd">' +
             '<button class="kqd-btn" id="kqdUp">\u2039 上级</button>' +
             '<div class="kqd-crumb" id="kqdCrumb"></div>' +
-            '<button class="kqd-btn" id="kqdSetBtn">\u2699</button>' +
+            '<button class="kqd-btn" id="kqdSetBtn" style="padding:6px 9px;display:flex;align-items:center">' +
+            '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+            'stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/>' +
+            '<path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34' +
+            ' 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06' +
+            'a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09' +
+            'A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06' +
+            'A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55' +
+            ' 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9V9.1' +
+            'a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg></button>' +
             '<button class="kqd-btn" id="kqdNew">\u65B0\u6807\u7B7E</button>' +
             '</div>' +
             '<div class="kqd-grid" id="kqdGrid"><div class="kqd-tip">\u6B63\u5728\u8BFB\u53D6\u2026</div></div>' +
@@ -2877,7 +2903,7 @@
             '<p>2. 右下角「发弹幕」，会在<em>当前播放时间</em>存一条留言，下次播到那一刻自动重飘</p>' +
             '<p>3. 顶栏 <em>\u2699</em> 设置里能关弹幕、开循环播放、看使用说明</p>' +
             '<p>4. 返回键<em>先回到缩略图列表</em>，再按一次才退出页面</p>' +
-            '<p>5. 循环播放开着时，看完最后一个自动回到第一个</p>' +
+            '<p>5. 循环播放开着时，当前这条放完自动从头再放</p>' +
             '<button class="kqd-btn pri" id="kqdGuideOk">知道了</button>' +
             '</div></div>' +
             '<div id="kqdCloud"><div class="kqc-box">' +
@@ -2978,6 +3004,7 @@
             var g = ++playGen;
             try { v.pause(); } catch (e) { }
             v.style.display = 'block';
+            v.loop = loopOn();
             placeUI(pv.list.length);
             setCrumb(it.path, it.name);
             st.sess.downloadPath(it, it.name).then(function (u) {
@@ -3184,10 +3211,17 @@
             dmLast = cur;
         }
 
+        function dmCollapse() {
+            try { if (DM_BAR) DM_BAR.style.display = 'none'; } catch (e) { }
+            try { DM_INP.blur(); } catch (e) { }
+            var v0 = document.getElementById('kqdVideo');
+            if (v0 && v0.paused) { try { v0.play(); } catch (e) { } }
+        }
+
         function dmPost() {
-            if (!dmCur) return;
+            if (!dmCur) { dmCollapse(); return; }
             var txt = String(DM_INP.value || '').replace(/\s+/g, ' ').trim();
-            if (!txt) return;
+            if (!txt) { dmCollapse(); return; }
             var v = document.getElementById('kqdVideo');
             var t = (v && !isNaN(v.currentTime)) ? Math.round(v.currentTime * 10) / 10 : 0;
             var arr = dmRead(dmCur);
@@ -3200,6 +3234,7 @@
             dmPaint();
             dmFly(txt);
             dmLast = t;
+            dmCollapse();
         }
 
         /* ----- 设置面板 ----- */
@@ -3269,6 +3304,8 @@
         if (SET_LOOP) SET_LOOP.onclick = function () {
             lsSet(K_LOOP, loopOn() ? '0' : '1');
             loopPaint();
+            var v = document.getElementById('kqdVideo');
+            if (v) v.loop = loopOn();
         };
         loopPaint();
         document.getElementById('kqdHelp').onclick = function () { closeMore(); showGuide(); };
@@ -3315,14 +3352,12 @@
             setTimeout(function () { try { DM_INP.focus(); } catch (e) { } }, 60);
         };
         document.getElementById('kqdDmCl').onclick = function () { DM_BAR.style.display = 'none'; };
-        document.getElementById('kqdDmGo').onclick = dmPost;
-        DM_INP.onkeydown = function (e) { if (e.keyCode === 13) { e.preventDefault(); dmPost(); } };
+        function dmSendTap() { try { dmPost(); } catch (e) { } dmCollapse(); }
+        document.getElementById('kqdDmGo').onclick = dmSendTap;
+        DM_INP.onkeydown = function (e) { if (e.keyCode === 13) { e.preventDefault(); dmSendTap(); } };
         document.getElementById('kqdVideo').addEventListener('timeupdate', dmTick);
-        document.getElementById('kqdVideo').addEventListener('ended', function () {
-            if (pv.kind !== 'v' || !pv.list.length) return;
-            var nx = pv.idx + 1;
-            if (nx >= pv.list.length) { if (!loopOn()) return; nx = 0; }
-            playAt(nx);
+        document.getElementById('kqdVideo').addEventListener('play', function () {
+            this.loop = (pv.kind === 'v') && loopOn();
         });
 
         function playVid(it) {
