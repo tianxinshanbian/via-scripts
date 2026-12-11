@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.9.7
+// @version      3.9.8
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.9.7'
+    var VERSION = '3.9.8'
 
     /* ============================================================
        一、存储
@@ -531,6 +531,16 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             try { URL.revokeObjectURL(VC.urls[ok]); } catch (e) { }
             delete VC.urls[ok];
         }
+    }
+    function blobToDataUrl(blob) {
+        return new Promise(function (res) {
+            try {
+                var r = new FileReader();
+                r.onload = function () { res(String(r.result || '')); };
+                r.onerror = function () { res(''); };
+                r.readAsDataURL(blob);
+            } catch (e) { res(''); }
+        });
     }
     function snapVideo(v) {
         try {
@@ -3322,7 +3332,7 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             var keyS = st.sess.sid + '|' + it.fileId + '|medium|' + it.path;
             if (TH.urls[keyB]) { im0.src = TH.urls[keyB]; say(''); }
             else if (TH.urls[keyS]) { im0.src = TH.urls[keyS]; say('\u52A0\u8F7D\u4E2D\u2026'); }
-            else { say('\u52A0\u8F7D\u4E2D\u2026'); }
+            else { say('\u52A0\u8F7D\u4E2D\u2026 v' + VERSION); }
             im0.onload = function () { say(''); };
             im0.onerror = function () { };
             ov.style.display = 'flex';
@@ -3333,13 +3343,20 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                 binGet(st.sess.thumbUrl(it, 'big'), thumbHeaders(st.sess)).then(function (b) {
                     if (pv.idx !== gen0) return;
                     if (!b || !b.size) throw new Error('empty');
-                    var u2 = URL.createObjectURL(b);
-                    thumbPush(keyB, u2);
-                    im0.src = u2;
-                    say('');
+                    // \u4F18\u5148 data: \u5730\u5740\uFF08\u90E8\u5206\u5B89\u5353 WebView \u5BF9 blob: \u56FE\u7247\u6E32\u67D3\u6709\u9650\u5236\uFF09
+                    return blobToDataUrl(b).then(function (d) {
+                        if (pv.idx !== gen0) return;
+                        if (d) { im0.src = d; }
+                        else {
+                            var u2 = URL.createObjectURL(b);
+                            thumbPush(keyB, u2);
+                            im0.src = u2;
+                        }
+                        say('');
+                    });
                 }).catch(function () {
                     if (pv.idx !== gen0) return;
-                    say('\u539F\u56FE\u52A0\u8F7D\u5931\u8D25\uFF0C\u53EF\u957F\u6309\u4E0B\u8F7D\u67E5\u770B');
+                    say('\u539F\u56FE\u52A0\u8F7D\u5931\u8D25 v' + VERSION);
                     setTimeout(function () { if (pv.idx === gen0) say(''); }, 2600);
                 });
             }
