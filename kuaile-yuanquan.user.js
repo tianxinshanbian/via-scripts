@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.9.1
+// @version      3.9.2
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.9.1'
+    var VERSION = '3.9.2'
 
     /* ============================================================
        一、存储
@@ -874,6 +874,7 @@ var K_DM_EP_T = 'kl_dm_ep_t';
 
     /** 打开分享：先按 host 直连，失败再用 FN Connect 换地址 */
     var FN_CACHE = {};
+    var SESS_CACHE = {};
 
     function openShare(rawUrl, pwd) {
         var p = parseShareUrl(rawUrl);
@@ -2327,14 +2328,19 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                     t0 = { x: t.clientX, y: t.clientY, t: Date.now() };
                 }
             }, { passive: true });
-            body.addEventListener('touchmove', function () { t0 = null; }, { passive: true });
+            body.addEventListener('touchmove', function (e) {
+                if (!t0 || !e.touches || !e.touches[0]) return;
+                var t = e.touches[0];
+                var d = Math.max(Math.abs(t.clientX - t0.x), Math.abs(t.clientY - t0.y));
+                if (d > (t0.d || 0)) t0.d = d;
+            }, { passive: true });
             body.addEventListener('touchend', function (e) {
                 var s0 = t0; t0 = null;
                 if (!s0) return;
                 var t = e.changedTouches && e.changedTouches[0];
                 if (!t) return;
-                if (Math.abs(t.clientX - s0.x) > 16 || Math.abs(t.clientY - s0.y) > 16) return;
-                if (Date.now() - s0.t > 900) return;
+                if ((s0.d || 0) > 26) return;
+                if (Date.now() - s0.t > 1300) return;
                 tapRow(upTo(t.target, '.kq-ent') || upTo(t.target, '.kq-row'));
             }, { passive: true });
         })(sheet.querySelector('#__kqBody'));
@@ -2984,6 +2990,9 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             '#__kqDir #kqdOv{position:fixed;inset:0;background:#000;z-index:13;display:none;' +
             'align-items:center;justify-content:center;}' +
             '#__kqDir #kqdOv img{max-width:100%;max-height:100%;object-fit:contain;}' +
+            '#__kqDir #kqdIdx{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 12px);transform:translateX(-50%);' +
+            'z-index:16;padding:4px 13px;border-radius:12px;background:rgba(0,0,0,.58);color:#fff;' +
+            'font:600 13px/1.35 ' + FONT + ';opacity:0;transition:opacity .22s;pointer-events:none;white-space:nowrap;}' +
             '#__kqDir #kqdDmBox{position:fixed;left:0;right:0;top:0;bottom:0;z-index:15;overflow:hidden;' +
             'pointer-events:none;display:none;padding-top:9%;}' +
             '#__kqDir .kqd-dm{position:absolute;left:100%;white-space:nowrap;font-size:15.5px;font-weight:600;' +
@@ -3097,6 +3106,7 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             '<button id="kqdDmGo">发送</button>' +
             '<button id="kqdDmCl">收起</button>' +
             '</div>' +
+            '<div id="kqdIdx"></div>' +
             '<div id="kqdOv"><img alt=""></div>';
         document.body.appendChild(root);
 
@@ -3117,7 +3127,13 @@ var K_DM_EP_T = 'kl_dm_ep_t';
         }
 
         function placeUI(n) {
-            /* 播放态不显示任何覆盖层：无序号、无上个/下个、无关闭 */
+            var el = document.getElementById('kqdIdx');
+            if (!el) return;
+            if (!n) { el.style.opacity = '0'; return; }
+            el.textContent = (pv.idx + 1) + ' / ' + n;
+            el.style.opacity = '1';
+            try { clearTimeout(el.__kqT); } catch (e) { }
+            el.__kqT = setTimeout(function () { el.style.opacity = '0'; }, 1900);
         }
 
         function render(items) {
@@ -3145,6 +3161,26 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                 '<div class="kqd-col">' + cols[1] + '</div>' +
                 '<div class="kqd-col">' + cols[2] + '</div>';
             var imgs = grid.querySelectorAll('img[data-i]');
+            function fillImg(im) {
+                var ix = parseInt(im.getAttribute('data-i'), 10);
+                var ee = st.all[ix];
+                if (!ee) return;
+                if (lsGet(K_HD, '1') === '1' && st.sess && loadThumb) {
+                    loadThumb(im, st.sess, ee, 'big');
+                } else {
+                    im.src = st.sess.thumbUrl(ee, 'big');
+                }
+            }
+            var io = null;
+            if (st.all.length > 80 && typeof IntersectionObserver === 'function') {
+                io = new IntersectionObserver(function (ents) {
+                    for (var k = 0; k < ents.length; k++) {
+                        if (!ents[k].isIntersecting) continue;
+                        io.unobserve(ents[k].target);
+                        fillImg(ents[k].target);
+                    }
+                }, { root: grid, rootMargin: '600px 0px' });
+            }
             for (i = 0; i < imgs.length; i++) {
                 var idx = parseInt(imgs[i].getAttribute('data-i'), 10);
                 var en = st.all[idx];
@@ -3157,11 +3193,8 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                     var cd0 = this.parentNode;
                     if (cd0 && cd0.classList) cd0.classList.add('fail');
                 };
-                if (lsGet(K_HD, '1') === '1' && st.sess && loadThumb) {
-                    loadThumb(imgs[i], st.sess, en, 'big');
-                } else {
-                    imgs[i].src = st.sess.thumbUrl(en, 'big');
-                }
+                if (io) io.observe(imgs[i]);
+                else fillImg(imgs[i]);
             }
         }
 
@@ -3249,7 +3282,12 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             st.sel = {};
             setCrumb(path, name);
             grid.innerHTML = '<div class="kqd-tip">\u6B63\u5728\u8BFB\u53D6\u2026</div>';
-            openShare(shareUrl).then(function (sess) {
+            var __sc = SESS_CACHE[shareUrl];
+            var __ps = (__sc && Date.now() - __sc.t < 120000) ? Promise.resolve(__sc.s) : openShare(shareUrl).then(function (x) {
+                SESS_CACHE[shareUrl] = { s: x, t: Date.now() };
+                return x;
+            });
+            __ps.then(function (sess) {
                 st.sess = sess;
                 if (sess.type === 2) {
                     st.isAlbum = true;
@@ -3681,15 +3719,16 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                 if (!t0) return;
                 var t = e.touches && e.touches[0];
                 if (!t) return;
-                if (Math.abs(t.clientX - t0.x) > 16 || Math.abs(t.clientY - t0.y) > 16) t0 = null;
+                var d = Math.max(Math.abs(t.clientX - t0.x), Math.abs(t.clientY - t0.y));
+                if (d > (t0.d || 0)) t0.d = d;
             }, { passive: true });
             g.addEventListener('touchend', function (e) {
                 var s0 = t0; t0 = null;
                 if (!s0) return;
                 var t = e.changedTouches && e.changedTouches[0];
                 if (!t) return;
-                if (Math.abs(t.clientX - s0.x) > 16 || Math.abs(t.clientY - s0.y) > 16) return;
-                if (Date.now() - s0.t > 900) return;
+                if ((s0.d || 0) > 26) return;
+                if (Date.now() - s0.t > 1300) return;
                 hitCard(t.target);
             }, { passive: true });
         })(grid);
