@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.2.3
+// @version      3.3.1
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.2.3';
+    var VERSION = '3.3.1';
 
     /* ============================================================
        一、存储
@@ -46,6 +46,7 @@
     var K_MANUAL = 'kl_manual_shares';
     var K_POS = 'kl_ball_pos';
     var K_SHOWNAME = 'kl_show_name';
+    var K_HD = 'kl_thumb_hd';
     var K_LOOSE = 'kl_include_loose';
 
     var DEFAULT_SRC = 'https://5ddd.com/xiaoying113/s/f2768912fcbf4b32be';
@@ -1153,14 +1154,15 @@
     }
 
     /** 三级降级：<img> 直连 → GM 取缩略图 → GM 取原图 */
-    function loadThumb(img, sess, entry) {
-        var key = sess.sid + '|' + entry.fileId + '|' + entry.path;
+    function loadThumb(img, sess, entry, size) {
+        size = size || 'medium';
+        var key = sess.sid + '|' + entry.fileId + '|' + size + '|' + entry.path;
         var hit = TH.urls[key];
         if (hit) { img.src = hit; return; }
         if (img.__kqBusy) return;
         img.__kqBusy = 1;
 
-        var direct = sess.thumbUrl(entry, 'medium');
+        var direct = sess.thumbUrl(entry, size);
 
         function accept(blob) {
             if (!blob || !blob.size) return false;
@@ -2025,6 +2027,14 @@
             (lsGet(K_SHOWNAME, '0') === '1' ? ' checked' : '') + '></div>' +
             '<div class="kq-note">默认不显示文件名，只留缩略图和大小，和 App 版一致。</div></div>' +
 
+            '<div class="kq-row"><div class="kq-lab">画质</div>' +
+            '<div style="display:flex;align-items:center;gap:10px;padding:10px 11px;background:#1b1f27;border-radius:10px">' +
+            '<span style="flex:1;font-size:13px">高清缩略图（绕过浏览器压缩）</span>' +
+            '<input type="checkbox" id="kqThumbHd" style="width:20px;height:20px"' +
+            (lsGet(K_HD, '1') === '1' ? ' checked' : '') + '></div>' +
+            '<div class="kq-note">开启后缩略图走本地解码显示原图，浏览器自带的省流/降质不会再生效；流量会多一些。</div>' +
+            '<button class="kq-btn" id="kqThumbDiag" style="margin-top:8px">缩略图诊断</button></div>' +
+
             '<div class="kq-row"><div class="kq-lab">播放诊断</div>' +
             '<button class="kq-btn" id="kqDiag">测一下取字节</button>' +
             '<div class="kq-note">视频播不了时点这个，会尝试取一个视频的开头并弹出结果，把弹窗内容发我就能定位。</div></div>' +
@@ -2046,6 +2056,21 @@
                 resync();
             };
         }
+        body.querySelector('#kqThumbHd').onchange = function () {
+            lsSet(K_HD, this.checked ? '1' : '0');
+            renderGrid();
+        };
+        body.querySelector('#kqThumbDiag').onclick = function () {
+            var g = document.getElementById('kqdGrid');
+            var im = g ? g.querySelector('img') : null;
+            if (!im) { showToast('先打开一个目录'); return; }
+            var b = im.getBoundingClientRect();
+            var txt = '显示 ' + Math.round(b.width) + '×' + Math.round(b.height) + '\n' +
+                '原图 ' + (im.naturalWidth || 0) + '×' + (im.naturalHeight || 0) + '\n' +
+                'DPR ' + (window.devicePixelRatio || 1) + '\n' +
+                '地址 ' + (im.src || '').replace(/^.*size=/, 'size=');
+            alert(txt);
+        };
         body.querySelector('#kqShowName').onchange = function () {
             lsSet(K_SHOWNAME, this.checked ? '1' : '0');
             renderGrid();
@@ -2854,7 +2879,11 @@
                     this.alt = '';
                     this.onerror = null;
                 };
-                imgs[i].src = st.sess.thumbUrl(en, 'big');
+                if (lsGet(K_HD, '1') === '1' && st.sess && loadThumb) {
+                    loadThumb(imgs[i], st.sess, en, 'big');
+                } else {
+                    imgs[i].src = st.sess.thumbUrl(en, 'big');
+                }
             }
         }
 
