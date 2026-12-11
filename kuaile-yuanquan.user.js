@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      2.5.0
+// @version      2.6.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -28,13 +28,13 @@
     // 顶层页面正常挂载；iframe 里只有带着 kqplay/kqdl 参数时才进来接管播放
     var KQ_EMBED = false;
     try {
-        KQ_EMBED = /[?&]kq(play|dl)=1/.test(String(location.search || ''));
+        KQ_EMBED = /[?&]kq(play|dl|view)=1/.test(String(location.search || ''));
     } catch (e) { KQ_EMBED = false; }
     if (window.top !== window.self && !KQ_EMBED) return;
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '2.5.0';
+    var VERSION = '2.6.0';
 
     /* ============================================================
        一、存储
@@ -1227,8 +1227,13 @@
         'font-size:12.5px;white-space:nowrap;max-width:62vw;overflow:hidden;text-overflow:ellipsis;}' +
         '.kq-chip.on{background:#2b2410;border-color:#c9a227;color:#f0d98c;}' +
 
-        '#__kqGrid{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 8px 8px;' +
-        'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;align-content:start;}' +
+        '#__kqGrid{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:4px 8px 8px;display:block;}' +
+        '.kq-row{display:flex;align-items:center;gap:8px;padding:11px 10px;margin-bottom:6px;border-radius:9px;' +
+        'background:#1b1f27;color:#dfe3ec;font-size:13px;}' +
+        '.kq-row:active{background:#262c38;}' +
+        '.kq-ri{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+        '.kq-rs{flex:none;color:#8b8f9a;font-size:11px;}' +
+        '.kq-rg{flex:none;color:#c9a227;font-size:13px;}' +
 
         '.kq-cd{position:relative;width:100%;padding-top:100%;background:#1b1f27;border-radius:6px;overflow:hidden;}' +
         '.kq-cd img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;background:#1b1f27;}' +
@@ -1324,106 +1329,88 @@
         }
     }
 
+    var GRID_PAGE = 300;
+
+    function viewUrlOf(sess, e) {
+        return sess.origin + '/s/' + sess.sid + '?kqview=1' +
+            '&kqp=' + encodeURIComponent(e.path || '') +
+            '&kqf=' + encodeURIComponent(e.fileId || 0) +
+            '&kqn=' + encodeURIComponent(e.name || '');
+    }
+
+    /** 每个条目就是一条可直接打开的链接，脚本不再加载任何缩略图/视频 */
+    function buildRows(s) {
+        var rows = [];
+        if (!s || !s.session) return rows;
+        rows.push({ t: '\uD83D\uDCC2 根目录', sub: '/', href: dirHref(s.session, '', 0, '') });
+        (s.all || []).forEach(function (e) {
+            if (!e.isDir) return;
+            rows.push({
+                t: '\uD83D\uDCC1 ' + String(e.path || '').replace(/^\//, ''),
+                sub: '目录',
+                href: dirHref(s.session, e.path, e.fileId, e.name)
+            });
+        });
+        (s.media || []).forEach(function (e) {
+            rows.push({
+                t: (isVid(e) ? '\uD83C\uDFAC ' : '\uD83D\uDDBC ') + e.name,
+                sub: bytesOf(e.size),
+                href: isVid(e) ? playUrlOf(s.session, e) : viewUrlOf(s.session, e)
+            });
+        });
+        return rows;
+    }
+
+    function rowHtml(r, i) {
+        return '<div class="kq-row" data-x="' + i + '" data-href="' + esc(r.href) + '">' +
+            '<span class="kq-ri">' + esc(r.t) + '</span>' +
+            '<span class="kq-rs">' + esc(r.sub || '') + '</span>' +
+            '<span class="kq-rg">\u2197</span></div>';
+    }
+
     function renderGrid() {
         var grid = document.getElementById('__kqGrid');
         if (!grid) return;
         var s = currentShare();
-        var gen = ++ST.renderGen;
-
-        if (IE) { try { IE.disconnect(); } catch (e) { } }
-        IE = ('IntersectionObserver' in window) ? new IntersectionObserver(function (es) {
-            es.forEach(function (en) {
-                if (!en.isIntersecting) return;
-                IE.unobserve(en.target);
-                var card = en.target;
-                var im = card.querySelector ? card.querySelector('img') : null;
-                if (im && im.__kqSess) loadThumb(im, im.__kqSess, im.__kqEntry);
-            });
-        }, { root: grid, rootMargin: '360px 0px' }) : null;
-
-        if (!s) {
-            grid.innerHTML = '<div id="__kqEmpty">还没有内容</div>';
-            return;
-        }
+        if (IE) { try { IE.disconnect(); } catch (e) { } IE = null; }
+        if (!s) { grid.innerHTML = '<div id="__kqEmpty">还没有内容</div>'; return; }
         if (s.locked) {
             grid.innerHTML = '<div id="__kqEmpty">\uD83D\uDD12 这个分享需要密码<br>点一下这里输入密码打开</div>';
             var em = document.getElementById('__kqEmpty');
             em.onclick = function () { unlockShare(ST.cur); };
             return;
         }
-        if (!s.media.length) {
-            grid.innerHTML = '<div id="__kqEmpty">这个分享里没有图片或视频<br>' +
-                '<span style="font-size:11.5px;color:#6f747e">共 ' + s.total + ' 个文件，可能是文档或压缩包</span></div>';
+        var rows = buildRows(s);
+        grid.__rows = rows;
+        if (!rows.length) {
+            grid.innerHTML = '<div id="__kqEmpty">这个分享里没有可列出的链接</div>';
             return;
         }
-
-        var sIdx = ST.shares.indexOf(s);
-        var showName = lsGet(K_SHOWNAME, '0') === '1';
-        var end = Math.min(s.media.length, GRID_PAGE);
-        var html = '', i;
-        for (i = 0; i < end; i++) html += cardHtml(sIdx, s.media[i], i, showName);
+        var end = Math.min(rows.length, GRID_PAGE), html = '', i;
+        for (i = 0; i < end; i++) html += rowHtml(rows[i], i);
         grid.innerHTML = html;
 
         if (!grid.__kqScroll) {
             grid.__kqScroll = true;
             grid.addEventListener('scroll', function () {
                 var g = document.getElementById('__kqGrid');
-                if (!g) return;
-                if (g.scrollTop + g.clientHeight > g.scrollHeight - 800) appendGrid();
+                if (!g || !g.__rows) return;
+                if (g.scrollTop + g.clientHeight > g.scrollHeight - 700) appendGrid();
             }, { passive: true });
         }
-
-        bindCards(grid, s, 0, end);
-
-        if (gen !== ST.renderGen) return;
         updateBar();
     }
 
-    var GRID_PAGE = 240;
-
-    function cardHtml(sIdx, e, idx, showName) {
-        var key = sIdx + '|' + e.path;
-        var sel = ST.sel[key] ? ' sel' : '';
-        var leftTxt = showName ? esc(String(e.name || '').slice(0, 18)) : (e.size ? bytesOf(e.size) : '');
-        return '<div class="kq-cd' + sel + '" data-k="' + esc(key) + '" data-x="' + idx + '">' +
-            '<img loading="lazy" decoding="async" alt="">' +
-            '<div class="kq-ck" data-ck="1"></div>' +
-            '<div class="kq-bd"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:72%">' +
-            leftTxt + '</span>' +
-            (isVid(e) ? '<span class="kq-vp">\u25B6</span>' : '') + '</div></div>';
-    }
-
-    function bindCards(grid, s, from, to) {
-        var cards = grid.querySelectorAll('.kq-cd');
-        var i;
-        for (i = from; i < to && i < cards.length; i++) {
-            var card = cards[i];
-            var idx = parseInt(card.getAttribute('data-x'), 10);
-            var entry = s.media[idx];
-            if (!entry) continue;
-            var img = card.querySelector('img');
-            img.__kqSess = s.session;
-            img.__kqEntry = entry;
-            if (IE) IE.observe(card);
-            else loadThumb(img, s.session, entry);
-        }
-    }
-
-    /** 滚到底部再追加一批，避免一次塞进几千个节点 */
+    /** 滚到底部继续追加链接行 */
     function appendGrid() {
-        var s = currentShare();
-        if (!s || s.locked || !s.media.length) return;
         var grid = document.getElementById('__kqGrid');
-        if (!grid) return;
-        var shown = grid.querySelectorAll('.kq-cd').length;
-        if (shown >= s.media.length) return;
-        var sIdx = ST.shares.indexOf(s);
-        var showName = lsGet(K_SHOWNAME, '0') === '1';
-        var end = Math.min(shown + GRID_PAGE, s.media.length);
-        var html = '', i;
-        for (i = shown; i < end; i++) html += cardHtml(sIdx, s.media[i], i, showName);
+        if (!grid || !grid.__rows) return;
+        var rows = grid.__rows;
+        var shown = grid.querySelectorAll('.kq-row').length;
+        if (shown >= rows.length) return;
+        var end = Math.min(shown + GRID_PAGE, rows.length), html = '', i;
+        for (i = shown; i < end; i++) html += rowHtml(rows[i], i);
         grid.insertAdjacentHTML('beforeend', html);
-        bindCards(grid, s, shown, end);
     }
 
     function toggleSel(key, card) {
@@ -2044,22 +2031,10 @@
         }
 
         function onGridTap(e) {
-            var t = e.target;
-            var card = upTo(t, '.kq-cd');
-            if (!card) return;
-            var key = card.getAttribute('data-k');
-            if (t.getAttribute && t.getAttribute('data-ck')) { toggleSel(key, card); return; }
-            var s = currentShare();
-            if (!s) return;
-            var idx = parseInt(card.getAttribute('data-x'), 10);
-            if (isNaN(idx) || !s.media[idx]) return;
-            // 跨站不加载媒体：直接把这条文件所在的分享目录用浏览器打开，由脚本在页内改造展示
-            if (!isSameOrigin(s.session.origin)) {
-                openUrl(dirHref(s.session, parentOf(s.media[idx].path), 0, ''));
-                return;
-            }
-            var list = s.media.map(function (e2) { return { s: s, e: e2 }; });
-            openViewer(list, idx);
+            var row = upTo(e.target, '.kq-row');
+            if (!row) return;
+            var href = row.getAttribute('data-href');
+            if (href) openUrl(href);
         }
         sheet.querySelector('#__kqBody').addEventListener('click', onGridTap);
 
@@ -2401,7 +2376,8 @@
         if (!q) return false;
         var isPlay = q.get('kqplay') === '1';
         var isDl = q.get('kqdl') === '1';
-        if (!isPlay && !isDl) return false;
+        var isView = q.get('kqview') === '1';
+        if (!isPlay && !isDl && !isView) return false;
 
         var entryPath = q.get('kqp') || '';
         var entryFid = Number(q.get('kqf') || 0);
@@ -2447,6 +2423,24 @@
             var h = document.getElementById('__kqEmbHint');
             if (h) h.textContent = msg;
             try { parent.postMessage({ kq: 'playfail' }, '*'); } catch (e) { }
+        }
+
+        if (isView) {
+            openShare(shareUrl).then(function (sess) {
+                var im = document.createElement('img');
+                im.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain;display:block;';
+                im.src = sess.thumbUrl({ path: entryPath, fileId: entryFid, name: entryName }, 'big');
+                var h = document.getElementById('__kqEmbHint');
+                if (h) h.remove();
+                layer.style.cursor = 'zoom-out';
+                layer.onclick = function () {
+                    if (history.length > 1) history.back(); else { try { window.close(); } catch (e) { } }
+                };
+                layer.appendChild(im);
+            }).catch(function () {
+                fail('这张图打不开，这个分享可能需要密码');
+            });
+            return true;
         }
 
         if (isDl) {
@@ -2564,8 +2558,13 @@
             '#__kqDir .kqd-btn{padding:6px 12px;border-radius:14px;background:#23262d;color:#e8e9ee;font-size:12.5px;' +
             'border:none;flex:0 0 auto;font-family:inherit;}' +
             '#__kqDir .kqd-btn.pri{background:#3a6df0;}' +
-            '#__kqDir .kqd-grid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(3,1fr);' +
-            'gap:3px;padding:3px;align-content:start;}' +
+            '#__kqDir .kqd-grid{flex:1;min-height:0;overflow:auto;display:block;padding:6px 10px;}' +
+            '#__kqDir .kqd-row{display:flex;align-items:center;gap:8px;padding:12px 10px;margin-bottom:6px;' +
+            'border-radius:9px;background:#1b1e24;color:#dfe3ea;font-size:13px;}' +
+            '#__kqDir .kqd-row:active{background:#262a33;}' +
+            '#__kqDir .kqd-ri{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+            '#__kqDir .kqd-rs{flex:none;color:#8b8f9a;font-size:11px;}' +
+            '#__kqDir .kqd-rg{flex:none;color:#3a6df0;font-size:13px;}' +
             '#__kqDir .kqd-cd{position:relative;padding-top:75%;background:#1b1e24;border-radius:4px;overflow:hidden;}' +
             '#__kqDir .kqd-cd.sel{outline:2px solid #3a6df0;outline-offset:-2px;}' +
             '#__kqDir .kqd-cd img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}' +
@@ -2620,33 +2619,37 @@
         }
 
         function render(items) {
-            var dirs = [], medias = [];
-            items.forEach(function (it) { if (it.isDir) dirs.push(it); else if (isImg(it) || isVid(it)) medias.push(it); });
+            var dirs = [], medias = [], others = [];
+            items.forEach(function (it) {
+                if (it.isDir) dirs.push(it);
+                else if (isImg(it) || isVid(it)) medias.push(it);
+                else others.push(it);
+            });
             st.all = dirs.concat(medias);
-            if (!st.all.length) {
-                grid.innerHTML = '<div class="kqd-tip">\u8FD9\u4E2A\u6587\u4EF6\u5939\u91CC\u6CA1\u6709\u56FE\u7247\u6216\u89C6\u9891</div>';
-                return;
-            }
             var html = '', i, e;
+            if (st.path) {
+                html += '<div class="kqd-row" data-up="1"><span class="kqd-ri">.. \u4E0A\u7EA7</span>' +
+                    '<span class="kqd-rg">\u2191</span></div>';
+            }
             for (i = 0; i < st.all.length; i++) {
                 e = st.all[i];
-                if (e.isDir) {
-                    html += '<div class="kqd-cd" data-i="' + i + '"><div class="kqd-fd"><b>\uD83D\uDCC1</b>' +
-                        '<span>' + esc(String(e.name || '').slice(0, 16)) + '</span></div></div>';
-                } else {
-                    html += '<div class="kqd-cd" data-i="' + i + '"><img data-i="' + i + '" alt="" loading="lazy">' +
-                        '<div class="kqd-ck" data-ck="1" data-i="' + i + '"></div>' +
-                        '<div class="kqd-bd"><span>' + bytesOf(e.size) + '</span>' +
-                        (isVid(e) ? '<span>\u25B6</span>' : '') + '</div></div>';
-                }
+                var label = e.isDir ? ('\uD83D\uDCC1 ' + e.name)
+                    : ((isVid(e) ? '\uD83C\uDFAC ' : '\uD83D\uDDBC ') + e.name);
+                html += '<div class="kqd-row" data-i="' + i + '">' +
+                    '<span class="kqd-ri">' + esc(label) + '</span>' +
+                    '<span class="kqd-rs">' + esc(e.isDir ? '\u76EE\u5F55' : bytesOf(e.size)) + '</span>' +
+                    '<span class="kqd-rg">\u2197</span></div>';
             }
+            for (i = 0; i < others.length; i++) {
+                e = others[i];
+                html += '<div class="kqd-row" data-o="' + i + '">' +
+                    '<span class="kqd-ri">\uD83D\uDCC4 ' + esc(e.name) + '</span>' +
+                    '<span class="kqd-rs">' + esc(bytesOf(e.size)) + '</span>' +
+                    '<span class="kqd-rg">\u2197</span></div>';
+            }
+            st.others = others;
+            if (!html) html = '<div class="kqd-tip">\u8FD9\u4E2A\u6587\u4EF6\u5939\u662F\u7A7A\u7684</div>';
             grid.innerHTML = html;
-            var imgs = grid.querySelectorAll('img[data-i]');
-            for (i = 0; i < imgs.length; i++) {
-                var idx = parseInt(imgs[i].getAttribute('data-i'), 10);
-                var en = st.all[idx];
-                if (en) imgs[i].src = st.sess.thumbUrl(en, 'medium');
-            }
         }
 
         function load(path, fid, name) {
@@ -2759,15 +2762,23 @@
 
         grid.addEventListener('click', function (ev) {
             var t = ev.target;
-            var card = upNode(t, '.kqd-cd');
-            if (!card) return;
-            var idx = parseInt(card.getAttribute('data-i'), 10);
+            var row = upNode(t, '.kqd-row');
+            if (!row) return;
+            if (row.getAttribute('data-up')) { load(parentOf(st.path), 0, ''); return; }
+            var oi = row.getAttribute('data-o');
+            if (oi !== null && st.others) {
+                var oe = st.others[parseInt(oi, 10)];
+                if (oe && st.sess) {
+                    st.sess.downloadPath(oe, oe.name).then(function (u) { aDownload(u, oe.name); }).catch(function () { });
+                }
+                return;
+            }
+            var idx = parseInt(row.getAttribute('data-i'), 10);
             var it = st.all[idx];
             if (!it) return;
-            if (t.getAttribute && t.getAttribute('data-ck')) { toggleSel(card); return; }
             if (it.isDir) { load(it.path, it.fileId, it.name); return; }
-            if (isVid(it)) { playVid(it); return; }
-            previewImg(it);
+            var href = isVid(it) ? playUrlOf(st.sess, it) : viewUrlOf(st.sess, it);
+            openUrl(href);
         });
 
         load(st.path, st.fid, st.name);
