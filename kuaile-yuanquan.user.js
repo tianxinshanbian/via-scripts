@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      2.1.0
+// @version      2.2.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -29,7 +29,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '2.1.0';
+    var VERSION = '2.2.0';
 
     /* ============================================================
        一、存储
@@ -245,6 +245,179 @@
             .catch(function () { return null; });
     }
 
+    /* ---------- 同源判定 ---------- */
+    /** 当前页面是不是就跑在这台飞牛上（分享页里就是同源，Cookie 自动带） */
+    function isSameOrigin(origin) {
+        try {
+            var u = new URL(origin);
+            return u.protocol === location.protocol && u.host === location.host;
+        } catch (e) { return false; }
+    }
+
+    /** 同源请求：不经过 GM，直接 fetch，自动带 Cookie */
+    function sameJson(method, url, headers, body, timeout) {
+        if (typeof fetch !== 'function') return Promise.reject(new Error('no_fetch'));
+        var ctrl = ('AbortController' in window) ? new AbortController() : null;
+        var tm = null;
+        if (ctrl) tm = setTimeout(function () { try { ctrl.abort(); } catch (e) { } }, timeout || 20000);
+        var opt = {
+            method: method || 'GET',
+            headers: headers || {},
+            credentials: 'include',
+            cache: 'no-store'
+        };
+        if (body !== undefined && body !== null) opt.body = body;
+        if (ctrl) opt.signal = ctrl.signal;
+        return fetch(url, opt).then(function (r) {
+            if (tm) clearTimeout(tm);
+            return r.text().then(function (t) { return { status: r.status, text: t }; });
+        }).catch(function (e) {
+            if (tm) clearTimeout(tm);
+            throw e;
+        });
+    }
+
+    /** 同源直接下载（a[download] 在同源下才真的生效） */
+    function aDownload(url, name) {
+        try {
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = name || 'download';
+            a.rel = 'noopener';
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); }, 1500);
+            return true;
+        } catch (e) { return false; }
+    }
+
+    /* ---------- 取字节（带状态码校验与诊断） ---------- */
+    var KQ_DIAG = { log: [] };
+    function dlog(s) {
+        KQ_DIAG.log.push(s);
+        if (KQ_DIAG.log.length > 60) KQ_DIAG.log.shift();
+    }
+
+    /** 判断开头是不是合法的媒体文件（mp4/mov/mkv/jpg/png/webp） */
+    function looksLikeMedia(bytes) {
+        if (!bytes || bytes.length < 12) return false;
+        var h = '';
+        for (var i = 0; i < Math.min(bytes.length, 16); i++) h += String.fromCharCode(bytes[i]);
+        if (h.indexOf('ftyp') >= 0) return true;
+        if (bytes[0] === 0x1A && bytes[1] === 0x45 && bytes[2] === 0xDF && bytes[3] === 0xA3) return true;
+        if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) return true;
+        if (bytes[0] === 0xFF && bytes[1] === 0xD8) return true;
+        if (h.indexOf('GIF8') === 0) return true;
+        if (h.indexOf('RIFF') === 0) return true;
+        return false;
+    }
+
+    function hexHead(bytes, n) {
+        var out = '';
+        for (var i = 0; i < Math.min(bytes.length, n || 16); i++) {
+            var v = bytes[i].toString(16);
+            out += (v.length < 2 ? '0' + v : v) + ' ';
+        }
+        return out.trim();
+    }
+
+    /** GM 取字节：依次试 arraybuffer / blob / 纯文本，只认 200 与 206 */
+    function gmBytes(url, headers, timeout) {
+        return new Promise(function (resolve) {
+            if (!hasGM()) { resolve({ ok: false, why: '没有 GM 通道' }); return; }
+            var done = false;
+            function fin(v) { if (!done) { done = true; resolve(v); } }
+            var types = ['arraybuffer', 'blob', null];
+            var idx = 0;
+            var lastStatus = 0;
+
+            function attempt() {
+                if (idx >= types.length) {
+                    fin({ ok: false, why: 'HTTP ' + lastStatus, status: lastStatus });
+                    return;
+                }
+                var t = types[idx++];
+                var st = false;
+                var tm = setTimeout(function () {
+                    if (st) return;
+                    st = true;
+                    dlog('超时 ' + t);
+                    attempt();
+                }, timeout || 15000);
+
+                var opt = {
+                    method: 'GET',
+                    url: url,
+                    headers: headers || {},
+                    timeout: timeout || 15000,
+                    onload: function (r) {
+                        if (st) return;
+                        st = true;
+                        clearTimeout(tm);
+                        var status = r.status;
+                        lastStatus = status;
+                        dlog('返回 ' + t + ' status=' + status);
+                        if (status !== 200 && status !== 206) { attempt(); return; }
+                        var resp = r.response;
+                        var blob = null;
+                        if (resp && typeof resp.size === 'number' && resp.size > 0) blob = resp;
+                        else if (resp && typeof resp.byteLength === 'number' && resp.byteLength > 0) blob = new Blob([resp]);
+                        if (!blob && typeof r.responseText === 'string' && r.responseText.length) {
+                            var str = r.responseText, arr = new Uint8Array(str.length);
+                            for (var i = 0; i < str.length; i++) arr[i] = str.charCodeAt(i) & 0xFF;
+                            blob = new Blob([arr]);
+                        }
+                        if (!blob || !blob.size) { attempt(); return; }
+                        fin({ ok: true, blob: blob, status: status, via: String(t) });
+                    },
+                    onerror: function () {
+                        if (st) return;
+                        st = true;
+                        clearTimeout(tm);
+                        dlog('错误 ' + t);
+                        attempt();
+                    },
+                    ontimeout: function () {
+                        if (st) return;
+                        st = true;
+                        clearTimeout(tm);
+                        dlog('onTimeout ' + t);
+                        attempt();
+                    }
+                };
+                if (t) opt.responseType = t;
+                try { GM_xmlhttpRequest(opt); }
+                catch (e) {
+                    if (!st) { st = true; clearTimeout(tm); dlog('异常 ' + e.message); attempt(); }
+                }
+            }
+            attempt();
+        });
+    }
+
+    /** 取文件字节：同源直接 fetch；跨域才需要 GM 带 Cookie */
+    function fetchFileBytes(url, sess) {
+        if (sess && isSameOrigin(sess.origin)) {
+            if (typeof fetch !== 'function') return Promise.resolve({ ok: false, why: 'no_fetch' });
+            return fetch(url, { credentials: 'include', cache: 'no-store' }).then(function (r) {
+                if (!r.ok) return { ok: false, why: 'HTTP ' + r.status, status: r.status };
+                return r.blob().then(function (b) {
+                    if (b && b.size) return { ok: true, blob: b, status: r.status, via: 'same' };
+                    return { ok: false, why: '空响应' };
+                });
+            }).catch(function () { return { ok: false, why: '网络错误' }; });
+        }
+        var headers = { 'Cookie': sess.sid + '=' + sess.token, 'user-agent': UA };
+        return gmBytes(url, headers, 20000).then(function (r) {
+            if (r.ok && r.blob && r.blob.size) return r;
+            return fetchBin(url).then(function (b) {
+                if (b && b.size) return { ok: true, blob: b, status: 200, via: 'fetch' };
+                return r;
+            });
+        });
+    }
+
     /** 取二进制：GM 优先，失败再 fetch */
     function binGet(url, headers) {
         return gmBin(url, headers).then(function (b) {
@@ -358,6 +531,10 @@
         this.sid = sid;
         this.origin = origin;
         this.token = token || '';
+        // 同源时把凭证写进页面 Cookie，<video src> 和 <a download> 才能自己带上
+        if (this.token && isSameOrigin(origin)) {
+            try { document.cookie = sid + '=' + this.token + '; path=/'; } catch (e) { }
+        }
     }
 
     ShareSession.prototype.api = function (path, payload, timeout) {
@@ -370,7 +547,8 @@
             'authx': authx(p, body)
         };
         if (this.token) headers['auth'] = this.token;
-        return gm('POST', this.origin + p, headers, body, timeout || 20000).then(function (r) {
+
+        function parse(r) {
             var j;
             try { j = JSON.parse(r.text || '{}'); } catch (e) { throw new Error('返回格式异常'); }
             if (j.code !== 0) {
@@ -379,7 +557,13 @@
                 throw err;
             }
             return j.data || {};
-        });
+        }
+
+        // 分享页里是同源，直接 fetch 最省事，也不会被 Cookie 卡住
+        if (isSameOrigin(this.origin)) {
+            return sameJson('POST', this.origin + p, headers, body, timeout || 20000).then(parse);
+        }
+        return gm('POST', this.origin + p, headers, body, timeout || 20000).then(parse);
     };
 
     ShareSession.prototype.list = function (path, fileId) {
@@ -1267,14 +1451,12 @@
 
     /** 取一个条目的字节并保存；取不到就退回打开链接 */
     function saveEntry(it) {
-        var sid = it.s.sid, tok = it.s.token;
         return it.s.downloadPath(it.e, it.e.name).then(function (u) {
+            // 同源：a[download] 生效，直接交给浏览器的下载器
+            if (isSameOrigin(it.s.origin) && aDownload(u, it.e.name)) return 'blob';
             if (it.e.size && it.e.size > 150 * 1024 * 1024) { openUrl(u); return 'link'; }
-            return binGet(u, {
-                'Cookie': sid + '=' + tok,
-                'user-agent': UA
-            }).then(function (b) {
-                if (b && b.size && saveBlob(b, it.e.name)) return 'blob';
+            return fetchFileBytes(u, it.s).then(function (r) {
+                if (r && r.ok && r.blob && saveBlob(r.blob, it.e.name)) return 'blob';
                 openUrl(u);
                 return 'link';
             });
@@ -1449,15 +1631,12 @@
 
     function loadImage(it, gen, root, hint) {
         it.s.downloadPath(it.e, it.e.name).then(function (u) {
-            return binGet(u, {
-                'Cookie': it.s.sid + '=' + it.s.token,
-                'Accept': 'image/*,*/*',
-                'user-agent': UA
-            });
-        }).then(function (blob) {
+            return fetchFileBytes(u, it.s);
+        }).then(function (r) {
             if (gen !== VW.gen) return;
+            var blob = r && r.ok ? r.blob : null;
             if (!blob || !blob.size) {
-                hint.textContent = '这张图取不到，可以点右上角下载';
+                hint.textContent = '这张图取不到（' + (r && r.why ? r.why : '未知') + '），可以点右上角下载';
                 return;
             }
             var url;
@@ -1474,8 +1653,58 @@
     }
 
     function loadVideo(it, gen, root, hint) {
+        var sz = it.e.size || 0;
+        if (sz > 150 * 1024 * 1024) {
+            hint.textContent = '文件太大（' + bytesOf(sz) + '，请点下方下载后播放';
+            return;
+        }
+        hint.textContent = '正在取视频 ' + (sz ? bytesOf(sz) : '') + '…';
+
+        var sameSide = isSameOrigin(it.s.origin);
+
+        // 下载地址只认 Cookie —— <video src> 跨站发不出 Cookie，所以必须先把字节取回来
         it.s.downloadPath(it.e, it.e.name).then(function (u) {
             if (gen !== VW.gen) return;
+            if (sameSide) return { same: true, url: u };
+            return fetchFileBytes(u, it.s);
+        }).then(function (r) {
+            if (gen !== VW.gen) return;
+
+            // 同源：直接把地址交给 video，边下边播、拖动进度、不占内存
+            if (r && r.same) {
+                var sv = document.createElement('video');
+                sv.controls = true;
+                sv.playsInline = true;
+                sv.setAttribute('webkit-playsinline', 'true');
+                sv.setAttribute('x5-playsinline', 'true');
+                sv.setAttribute('preload', 'auto');
+                sv.style.cssText = 'width:100%;height:100%;object-fit:contain;background:#000;';
+                sv.src = r.url;
+                sv.onloadedmetadata = function () {
+                    if (gen !== VW.gen) return;
+                    hint.style.display = 'none';
+                };
+                sv.onerror = function () {
+                    if (gen !== VW.gen) return;
+                    hint.style.display = 'block';
+                    hint.textContent = '这个编码浏览器播不了，请点下方下载';
+                };
+                root.appendChild(sv);
+                setTimeout(function () {
+                    if (gen === VW.gen) { try { sv.play(); } catch (e) { } }
+                }, 200);
+                return;
+            }
+
+            if (gen !== VW.gen) return;
+            if (!r || !r.ok || !r.blob || !r.blob.size) {
+                hint.textContent = '取不到视频（' + (r && r.why ? r.why : '未知') + '），请点下方下载';
+                return;
+            }
+            var bu;
+            try { bu = URL.createObjectURL(r.blob); }
+            catch (e) { hint.textContent = '视频太大，内存不够，请点下方下载'; return; }
+
             var v = document.createElement('video');
             v.controls = true;
             v.playsInline = true;
@@ -1483,66 +1712,22 @@
             v.setAttribute('x5-playsinline', 'true');
             v.setAttribute('preload', 'auto');
             v.style.cssText = 'width:100%;height:100%;object-fit:contain;background:#000;';
-
-            var settled = false;
-            var timer = null;
-            function stopTimer() { if (timer) { clearTimeout(timer); timer = null; } }
-
-            function toBlob() {
-                if (gen !== VW.gen) return;
-                if (it.e.size && it.e.size > 120 * 1024 * 1024) {
-                    hint.textContent = '文件较大，请点下方下载后播放';
-                    return;
-                }
-                hint.textContent = '正在中转…';
-                binGet(u, {
-                    'Cookie': it.s.sid + '=' + it.s.token,
-                    'user-agent': UA
-                }).then(function (b) {
-                    if (gen !== VW.gen) return;
-                    if (!b || !b.size) { hint.textContent = '播不了，请点下方下载'; return; }
-                    var bu;
-                    try { bu = URL.createObjectURL(b); } catch (e) { hint.textContent = '播不了，请点下方下载'; return; }
-                    v.src = bu;
-                    try { v.load(); } catch (e) { }
-                    hint.textContent = '已中转，点播放';
-                    setTimeout(function () { try { v.play(); } catch (e) { } }, 250);
-                }).catch(function () {
-                    if (gen === VW.gen) hint.textContent = '播不了，请点下方下载';
-                });
-            }
-
+            v.src = bu;
             v.onloadedmetadata = function () {
-                settled = true;
-                stopTimer();
-                if (gen === VW.gen) hint.style.display = 'none';
+                if (gen !== VW.gen) return;
+                hint.style.display = 'none';
             };
             v.onerror = function () {
-                stopTimer();
-                if (v.src && v.src.indexOf('blob:') === 0) {
-                    if (gen === VW.gen) hint.textContent = '这个编码浏览器解不了，请下载播放';
-                    return;
-                }
-                if (settled) return;
-                settled = true;
-                toBlob();
+                if (gen !== VW.gen) return;
+                hint.style.display = 'block';
+                hint.textContent = '这个编码浏览器播不了，请点下方下载';
             };
-
-            v.src = u;
             root.appendChild(v);
-
-            // 直连拿不到时 video 不会报错，只会一直挂着 —— 7 秒后强制走中转
-            timer = setTimeout(function () {
-                if (settled || gen !== VW.gen) return;
-                settled = true;
-                toBlob();
-            }, 7000);
-
             setTimeout(function () {
                 if (gen === VW.gen) { try { v.play(); } catch (e) { } }
-            }, 300);
+            }, 200);
         }).catch(function () {
-            if (gen === VW.gen) hint.textContent = '取视频地址失败';
+            if (gen === VW.gen) hint.textContent = '取视频失败，请点下方下载';
         });
     }
 
@@ -1567,6 +1752,50 @@
                 closeViewer();
             }
         }, { passive: true });
+    }
+
+    /* ---------- 播放诊断 ---------- */
+    function runDiag() {
+        var s = currentShare();
+        if (!s) { alert('先打开一个分享再诊断'); return; }
+        if (s.locked) { alert('这个分享需要密码，先解锁再诊断'); return; }
+        if (!s.media || !s.media.length) { alert('这个分享里没有文件'); return; }
+
+        var e = s.media[0];
+        var lines = [];
+        lines.push('GM 通道: ' + (hasGM() ? '有' : '没有'));
+        lines.push('分享: ' + (s.name || s.i) + '  文件 ' + s.media.length + ' 个');
+        lines.push('测试: ' + String(e.name || '').slice(-28));
+        lines.push('大小: ' + bytesOf(e.size || 0));
+
+        s.downloadPath(e, e.name).then(function (u) {
+            lines.push('地址: ' + u.slice(0, 76));
+            return gmBytes(u, {
+                'Cookie': s.sid + '=' + s.token,
+                'user-agent': UA,
+                'Range': 'bytes=0-4095'
+            }, 20000);
+        }).then(function (r) {
+            lines.push('结果: ok=' + r.ok + ' status=' + r.status + ' via=' + r.via);
+            if (r.why) lines.push('原因: ' + r.why);
+            if (r.blob) {
+                lines.push('字节: ' + r.blob.size);
+                return r.blob.slice(0, 64).arrayBuffer().then(function (ab) {
+                    var bytes = new Uint8Array(ab);
+                    lines.push('头部: ' + hexHead(bytes, 16));
+                    lines.push('像媒体: ' + (looksLikeMedia(bytes) ? '是' : '不是'));
+                    return lines;
+                });
+            }
+            return lines;
+        }).catch(function (err) {
+            lines.push('异常: ' + (err && err.message ? err.message : err));
+            return lines;
+        }).then(function (out) {
+            out.push('--- 日志 ---');
+            out = out.concat(KQ_DIAG.log.slice(-10));
+            alert(out.join('\n'));
+        });
     }
 
     /* ---------- 设置 ---------- */
@@ -1604,6 +1833,10 @@
             '<input type="checkbox" id="kqShowName" style="width:20px;height:20px"' +
             (lsGet(K_SHOWNAME, '0') === '1' ? ' checked' : '') + '></div>' +
             '<div class="kq-note">默认不显示文件名，只留缩略图和大小，和 App 版一致。</div></div>' +
+
+            '<div class="kq-row"><div class="kq-lab">播放诊断</div>' +
+            '<button class="kq-btn" id="kqDiag">测一下取字节</button>' +
+            '<div class="kq-note">视频播不了时点这个，会尝试取一个视频的开头并弹出结果，把弹窗内容发我就能定位。</div></div>' +
 
             '<div class="kq-row"><div class="kq-lab">缓存</div>' +
             '<button class="kq-btn" id="kqClearThumb">清空缩略图缓存</button></div>' +
@@ -1644,6 +1877,7 @@
             lsSet(K_SHOWNAME, this.checked ? '1' : '0');
             renderGrid();
         };
+        body.querySelector('#kqDiag').onclick = function () { runDiag(); };
         body.querySelector('#kqClearThumb').onclick = function () {
             for (var k in TH.urls) {
                 var u = TH.urls[k];
@@ -2022,8 +2256,36 @@
     if (!RUNNABLE) return;
     if (/^(chrome|about|edge|view-source)/i.test(PROTO)) return;
 
+    /** 在飞牛分享页里，把当前这条分享接管进列表并顺手打开面板 */
+    function adoptPageShare() {
+        if (!/5ddd\.com$/i.test(location.hostname || '')) return;
+        var m = String(location.pathname || '').match(/^(.*\/s\/[0-9A-Za-z]{8,})/);
+        if (!m) return;
+        var sharePath = m[1];
+        var url = location.origin + sharePath;
+        var sid = sharePath.split('/s/')[1].split('/')[0];
+
+        var arr = [];
+        try { arr = JSON.parse(lsGet(K_MANUAL, '[]')) || []; } catch (e) { arr = []; }
+        var existed = false;
+        for (var i = 0; i < arr.length; i++) {
+            if (String(arr[i].url || '').indexOf('/s/' + sid) >= 0) { existed = true; break; }
+        }
+        if (!existed) {
+            arr.unshift({ url: url, name: '' });
+            lsSet(K_MANUAL, JSON.stringify(arr));
+            try { resync(); } catch (e) { }
+        }
+        setTimeout(function () {
+            try { togglePanel(); } catch (e) { }
+        }, existed ? 1200 : 2600);
+    }
+
     function boot() {
         try { mount(); } catch (e) { }
+        setTimeout(function () {
+            try { adoptPageShare(); } catch (e) { }
+        }, 700);
         setTimeout(function () {
             try { checkVersion(); } catch (e) { }
         }, 4000);
