@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.8.1
+// @version      3.8.2
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -3113,7 +3113,7 @@
         function dmWrite(k, a) { lsSet(k, JSON.stringify(a.slice(-800))); }
 
         /* ---------- 云同步 ---------- */
-        function dmApiBase() { return String(lsGet(K_DM_API, '') || '').replace(/\/+$/, ''); }
+        function dmApiBase() { return String(lsGet(K_DM_API, '') || 'https://gale-patents-figure-gilbert.trycloudflare.com').replace(/\/+$/, ''); }
         function dmTok() { return lsGet(K_DM_TOK, '') || 'kq2048'; }
         function dmDev() {
             var d = lsGet(K_DM_DEV, '');
