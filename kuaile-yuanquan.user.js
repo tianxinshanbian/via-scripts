@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.8.4
+// @version      3.8.5
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.8.1'
+    var VERSION = '3.8.5'
 
     /* ============================================================
        一、存储
@@ -1205,11 +1205,19 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             });
         }
 
-        function tryGm() {
-            binGet(direct, thumbHeaders(sess)).then(function (b) {
+        function trySmaller() {
+            if (size !== 'big') { tryOriginal(); return; }
+            binGet(sess.thumbUrl(entry, 'medium'), thumbHeaders(sess)).then(function (b) {
                 if (accept(b)) return;
                 tryOriginal();
             }).catch(tryOriginal);
+        }
+
+        function tryGm() {
+            binGet(direct, thumbHeaders(sess)).then(function (b) {
+                if (accept(b)) return;
+                trySmaller();
+            }).catch(trySmaller);
         }
 
         img.onerror = function () {
@@ -1425,6 +1433,13 @@ var K_DM_EP_T = 'kl_dm_ep_t';
     function renderEntries() {
         var grid = document.getElementById('__kqGrid');
         if (!grid) return;
+        var cs0 = null;
+        try { cs0 = currentShare(); } catch (e) { cs0 = null; }
+        if (cs0 && cs0.type === 2) {
+            grid.innerHTML = '<div id="__kqEmpty">\u8FD9\u662F<b>\u76F8\u518C\u5206\u4EAB</b><br>' +
+                '\u76F8\u518C\u5206\u4EAB\u9700\u8981\u76F8\u518C\u63A5\u53E3\uFF0C\u5F53\u524D\u7248\u672C\u53EA\u652F\u6301\u6587\u4EF6\u5939\u5206\u4EAB</div>';
+            return;
+        }
         var list = ST.entries || [];
         if (!list.length) {
             grid.innerHTML = '<div id="__kqEmpty">\u6B63\u5728\u8BFB\u6E05\u5355\u2026</div>';
@@ -2167,13 +2182,37 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             return null;
         }
 
-        function onGridTap(e) {
-            var row = upTo(e.target, '.kq-ent') || upTo(e.target, '.kq-row');
+        function tapRow(row) {
             if (!row) return;
             var href = row.getAttribute('data-href');
-            if (href) openUrl(href);
+            if (!href) return;
+            if (row.__kqTap && Date.now() - row.__kqTap < 800) return;
+            row.__kqTap = Date.now();
+            openUrl(href);
         }
-        sheet.querySelector('#__kqBody').addEventListener('click', onGridTap);
+        function onGridTap(e) {
+            tapRow(upTo(e.target, '.kq-ent') || upTo(e.target, '.kq-row'));
+        }
+        (function bindTap(body) {
+            body.addEventListener('click', onGridTap);
+            var t0 = null;
+            body.addEventListener('touchstart', function (e) {
+                if (e.touches && e.touches.length === 1) {
+                    var t = e.touches[0];
+                    t0 = { x: t.clientX, y: t.clientY, t: Date.now() };
+                }
+            }, { passive: true });
+            body.addEventListener('touchmove', function () { t0 = null; }, { passive: true });
+            body.addEventListener('touchend', function (e) {
+                var s0 = t0; t0 = null;
+                if (!s0) return;
+                var t = e.changedTouches && e.changedTouches[0];
+                if (!t) return;
+                if (Math.abs(t.clientX - s0.x) > 16 || Math.abs(t.clientY - s0.y) > 16) return;
+                if (Date.now() - s0.t > 900) return;
+                tapRow(upTo(t.target, '.kq-ent') || upTo(t.target, '.kq-row'));
+            }, { passive: true });
+        })(sheet.querySelector('#__kqBody'));
 
         mask.offsetHeight;
         mask.classList.add('on');
@@ -2994,9 +3033,9 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                     if (cd0 && cd0.classList) cd0.classList.add('fail');
                 };
                 if (lsGet(K_HD, '1') === '1' && st.sess && loadThumb) {
-                    loadThumb(imgs[i], st.sess, en, 'medium');
+                    loadThumb(imgs[i], st.sess, en, 'big');
                 } else {
-                    imgs[i].src = st.sess.thumbUrl(en, 'medium');
+                    imgs[i].src = st.sess.thumbUrl(en, 'big');
                 }
             }
         }
@@ -3051,7 +3090,7 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             var it = pv.list[i];
             var ov = document.getElementById('kqdOv');
             var im0 = ov.querySelector('img');
-            im0.src = st.sess.thumbUrl(it, 'medium');
+            im0.src = st.sess.thumbUrl(it, 'big');
             ov.style.display = 'flex';
             pushPlay();
             try {
@@ -3475,17 +3514,43 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             dlMany(list);
         };
 
-        grid.addEventListener('click', function (ev) {
-            var t = ev.target;
-            var card = upNode(t, '.kqd-cd');
+        function hitCard(target) {
+            var card = upNode(target, '.kqd-cd');
             if (!card) return;
             var idx = parseInt(card.getAttribute('data-i'), 10);
             var it = st.all[idx];
             if (!it) return;
+            if (card.__kqTap && Date.now() - card.__kqTap < 800) return;
+            card.__kqTap = Date.now();
             if (it.isDir) { navTo(it.path, it.fileId, it.name); return; }
             if (isVid(it)) { openPlayer(it); return; }
             openPhoto(it);
-        });
+        }
+        grid.addEventListener('click', function (ev) { hitCard(ev.target); });
+        (function bindCardTouch(g) {
+            var t0 = null;
+            g.addEventListener('touchstart', function (e) {
+                if (e.touches && e.touches.length === 1) {
+                    var t = e.touches[0];
+                    t0 = { x: t.clientX, y: t.clientY, t: Date.now() };
+                } else { t0 = null; }
+            }, { passive: true });
+            g.addEventListener('touchmove', function (e) {
+                if (!t0) return;
+                var t = e.touches && e.touches[0];
+                if (!t) return;
+                if (Math.abs(t.clientX - t0.x) > 16 || Math.abs(t.clientY - t0.y) > 16) t0 = null;
+            }, { passive: true });
+            g.addEventListener('touchend', function (e) {
+                var s0 = t0; t0 = null;
+                if (!s0) return;
+                var t = e.changedTouches && e.changedTouches[0];
+                if (!t) return;
+                if (Math.abs(t.clientX - s0.x) > 16 || Math.abs(t.clientY - s0.y) > 16) return;
+                if (Date.now() - s0.t > 900) return;
+                hitCard(t.target);
+            }, { passive: true });
+        })(grid);
 
         /* 上下滑切换上一个/下一个 */
         (function bindSwipe() {
