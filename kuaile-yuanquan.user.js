@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.6.0
+// @version      3.7.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.6.0'
+    var VERSION = '3.7.0'
 
     /* ============================================================
        一、存储
@@ -53,6 +53,7 @@
     var K_DM_API = 'kl_dm_api';
     var K_DM_TOK = 'kl_dm_tok';
     var K_DM_DEV = 'kl_dm_dev';
+    var K_LOOP = 'kl_loop';
     var K_LOOSE = 'kl_include_loose';
 
     var DEFAULT_SRC = 'https://5ddd.com/xiaoying113/s/f2768912fcbf4b32be';
@@ -2132,12 +2133,8 @@
                 renderGrid();
                 return;
             }
-            var enter = function () {
-                body.setAttribute('data-mode', 'set');
-                renderSettings();
-            };
-            if (SET_OK) { enter(); return; }
-            askPwd({ pwd: SET_PWD }, function () { SET_OK = true; enter(); });
+            body.setAttribute('data-mode', 'set');
+            renderSettings();
         };
 
         function upTo(el, sel) {
@@ -2768,9 +2765,6 @@
             '#__kqDir .kqd-btn.pri{background:#3a6df0;}' +
             '#__kqDir .kqd-grid{flex:1;min-height:0;overflow:auto;display:flex;gap:3px;padding:3px;align-items:flex-start;}' +
             '#__kqDir .kqd-col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:3px;}' +
-            '#__kqDir #kqdNav{position:fixed;right:9px;top:9px;z-index:16;display:none;gap:6px;}' +
-            '#__kqDir #kqdPos{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:16;display:none;' +
-            'padding:4px 11px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;}' +
             '#__kqDir .kqd-row{display:flex;align-items:center;gap:8px;padding:12px 10px;margin-bottom:6px;' +
             'border-radius:9px;background:#1b1e24;color:#dfe3ea;font-size:13px;}' +
             '#__kqDir .kqd-row:active{background:#262a33;}' +
@@ -2799,8 +2793,6 @@
             '#__kqDir .kqd-ft .kqd-btn{flex:1;text-align:center;}' +
             '#__kqDir #kqdVideo{position:fixed;inset:0;width:100%;height:100%;background:#000;z-index:14;display:none;' +
             'object-fit:cover;}' +
-            '#__kqDir #kqdVidClose{position:fixed;left:9px;top:9px;z-index:16;display:none;width:30px;height:30px;' +
-            'padding:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:15px;line-height:1;border:none;}' +
             '#__kqDir #kqdOv{position:fixed;inset:0;background:#000;z-index:13;display:none;' +
             'align-items:center;justify-content:center;}' +
             '#__kqDir #kqdOv img{max-width:100%;max-height:100%;object-fit:contain;}' +
@@ -2810,7 +2802,10 @@
             'color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 4px rgba(0,0,0,.9);will-change:transform;' +
             'animation-name:kqdDmRun;animation-timing-function:linear;animation-fill-mode:forwards;}' +
             '@keyframes kqdDmRun{from{transform:translateX(0)}to{transform:translateX(calc(-100% - 100vw))}}' +
-            '#__kqDir #kqdDmBtns{position:fixed;right:12px;bottom:78px;z-index:17;display:none;flex-direction:column;gap:6px;}' +
+            '#__kqDir #kqdDmBtns{position:fixed;right:14px;bottom:86px;z-index:17;display:none;flex-direction:column;gap:6px;}' +
+            '#__kqDir #kqdDmSend{padding:7px 15px;border-radius:18px;background:transparent;border:1px solid rgba(255,255,255,.52);' +
+            'color:#fff;font-size:13px;font-family:inherit;text-shadow:0 1px 3px rgba(0,0,0,.9);}' +
+            '#__kqDir #kqdDmSend:active{background:rgba(255,255,255,.16);}' +
             '#__kqDir #kqdDmBar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:none;gap:6px;align-items:center;' +
             'padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));background:rgba(18,20,24,.97);}' +
             '#__kqDir #kqdDmIn{flex:1;min-width:0;height:32px;border-radius:16px;border:1px solid #34383f;' +
@@ -2819,12 +2814,18 @@
             'font-size:13px;flex:0 0 auto;}' +
             '#__kqDir #kqdDmCl{padding:0;width:30px;height:30px;border-radius:50%;background:#2a2e36;color:#cfd3dc;' +
             'border:none;font-size:14px;line-height:1;flex:0 0 auto;}' +
-            '#__kqDir #kqdMore{padding:6px 11px;}' +
-            '#__kqDir #kqdMenu{position:fixed;right:9px;top:46px;z-index:30;display:none;background:#22262e;' +
-            'border-radius:10px;padding:4px;box-shadow:0 6px 22px rgba(0,0,0,.55);}' +
-            '#__kqDir .kqd-mi{display:block;width:100%;padding:9px 16px;background:none;border:none;color:#e3e7ee;' +
-            'font-size:13px;text-align:left;white-space:nowrap;font-family:inherit;border-radius:7px;}' +
-            '#__kqDir .kqd-mi:active{background:#2e333c;}' +
+            '#__kqDir #kqdSet{position:fixed;inset:0;z-index:39;background:rgba(0,0,0,.74);display:none;' +
+            'align-items:center;justify-content:center;padding:22px;}' +
+            '#__kqDir .kqd-sc{background:#1b1e24;border-radius:14px;padding:16px;width:100%;max-width:320px;color:#dfe3ea;}' +
+            '#__kqDir .kqd-sc b{display:block;font-size:15px;margin-bottom:10px;color:#fff;}' +
+            '#__kqDir .kqd-sr{display:flex;align-items:center;padding:11px 2px;border-bottom:1px solid #262a32;font-size:13.5px;}' +
+            '#__kqDir .kqd-sr span{flex:1;}' +
+            '#__kqDir .kqd-sw{padding:5px 14px;border-radius:12px;border:none;background:#2a2e36;color:#9aa0aa;' +
+            'font-size:12.5px;font-family:inherit;}' +
+            '#__kqDir .kqd-sw.on{background:#3a6df0;color:#fff;}' +
+            '#__kqDir .kqd-sb{display:block;width:100%;margin-top:9px;padding:11px;border-radius:10px;border:none;' +
+            'background:#23262d;color:#e3e7ee;font-size:13.5px;font-family:inherit;}' +
+            '#__kqDir .kqd-sb:active{background:#2e333c;}' +
             '#__kqDir #kqdGuide{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.74);display:none;' +
             'align-items:center;justify-content:center;padding:22px;}' +
             '#__kqDir .kqd-gc{background:#1b1e24;border-radius:14px;padding:18px 16px;max-width:340px;width:100%;' +
@@ -2852,6 +2853,7 @@
             '<div class="kqd-hd">' +
             '<button class="kqd-btn" id="kqdUp">\u2039 上级</button>' +
             '<div class="kqd-crumb" id="kqdCrumb"></div>' +
+            '<button class="kqd-btn" id="kqdSetBtn">\u2699</button>' +
             '<button class="kqd-btn" id="kqdNew">\u65B0\u6807\u7B7E</button>' +
             '</div>' +
             '<div class="kqd-grid" id="kqdGrid"><div class="kqd-tip">\u6B63\u5728\u8BFB\u53D6\u2026</div></div>' +
@@ -2861,25 +2863,21 @@
             '<button class="kqd-btn pri" id="kqdDlAll">\u5168\u90E8\u4E0B\u8F7D</button>' +
             '</div>' +
             '<video id="kqdVideo" controls playsinline webkit-playsinline x5-playsinline preload="auto"></video>' +
-            '<button class="kqd-btn" id="kqdVidClose">\u2715</button>' +
-            '<div id="kqdPos"></div>' +
-            '<div id="kqdNav">' +
-            '<button class="kqd-btn" id="kqdPrev">上个</button>' +
-            '<button class="kqd-btn" id="kqdNext">下个</button>' +
-            '<button class="kqd-btn" id="kqdMore">\u22EF</button>' +
-            '</div>' +
-            '<div id="kqdMenu">' +
-            '<button class="kqd-mi" id="kqdDmToggle">弹幕：开</button>' +
-            '<button class="kqd-mi" id="kqdHelp">使用说明</button>' +
-            '<button class="kqd-mi" id="kqdCloudBtn">云同步</button>' +
-            '</div>' +
+            '<div id="kqdSet"><div class="kqd-sc">' +
+            '<b>设置</b>' +
+            '<div class="kqd-sr"><span>弹幕</span><button class="kqd-sw on" id="kqdSetDm">开</button></div>' +
+            '<div class="kqd-sr"><span>循环播放</span><button class="kqd-sw on" id="kqdSetLoop">开</button></div>' +
+            '<button class="kqd-sb" id="kqdCloudBtn">弹幕云同步</button>' +
+            '<button class="kqd-sb" id="kqdHelp">使用说明</button>' +
+            '<button class="kqd-sb" id="kqdSetClose">关闭</button>' +
+            '</div></div>' +
             '<div id="kqdGuide"><div class="kqd-gc">' +
             '<b>怎么看 / 怎么用</b>' +
             '<p>1. 点任意缩略图直接播放，<em>上下滑</em>切换上一个 / 下一个</p>' +
             '<p>2. 右下角「发弹幕」，会在<em>当前播放时间</em>存一条留言，下次播到那一刻自动重飘</p>' +
-            '<p>3. 右上角 <em>\u22EF</em> 里可以一键关弹幕，或再看这份说明</p>' +
+            '<p>3. 顶栏 <em>\u2699</em> 设置里能关弹幕、开循环播放、看使用说明</p>' +
             '<p>4. 返回键<em>先回到缩略图列表</em>，再按一次才退出页面</p>' +
-            '<p>5. 弹幕只存在这台设备上，别人看不到</p>' +
+            '<p>5. 循环播放开着时，看完最后一个自动回到第一个</p>' +
             '<button class="kqd-btn pri" id="kqdGuideOk">知道了</button>' +
             '</div></div>' +
             '<div id="kqdCloud"><div class="kqc-box">' +
@@ -2895,7 +2893,7 @@
             '</div></div>' +
             '<div id="kqdDmBox"></div>' +
             '<div id="kqdDmBtns">' +
-            '<button class="kqd-btn pri" id="kqdDmSend">发弹幕</button>' +
+            '<button class="kqd-btn" id="kqdDmSend">发弹幕</button>' +
             '</div>' +
             '<div id="kqdDmBar">' +
             '<input id="kqdDmIn" maxlength="40" placeholder="发条弹幕…（只在本机可见）">' +
@@ -2922,10 +2920,7 @@
         }
 
         function placeUI(n) {
-            var pp = document.getElementById('kqdPos');
-            if (pp) { pp.textContent = (pv.idx + 1) + ' / ' + n; pp.style.display = 'block'; }
-            var nav = document.getElementById('kqdNav');
-            if (nav) nav.style.display = 'flex';
+            /* 播放态不显示任何覆盖层：无序号、无上个/下个、无关闭 */
         }
 
         function render(items) {
@@ -2983,7 +2978,6 @@
             var g = ++playGen;
             try { v.pause(); } catch (e) { }
             v.style.display = 'block';
-            document.getElementById('kqdVidClose').style.display = 'block';
             placeUI(pv.list.length);
             setCrumb(it.path, it.name);
             st.sess.downloadPath(it, it.name).then(function (u) {
@@ -3079,9 +3073,7 @@
         var DM_BTNS = document.getElementById('kqdDmBtns');
         var DM_BAR = document.getElementById('kqdDmBar');
         var DM_INP = document.getElementById('kqdDmIn');
-        var DM_TAG = document.getElementById('kqdDmToggle');
-        var MORE = document.getElementById('kqdMore');
-        var MENU = document.getElementById('kqdMenu');
+        var DM_TAG = document.getElementById('kqdSetDm');
         var GUIDE = document.getElementById('kqdGuide');
         var dmCur = '', dmLast = 0, menuOpen = false, pvPushed = false, playGen = 0;
 
@@ -3144,7 +3136,10 @@
 
         function dmPaint() {
             var on = dmOn();
-            if (DM_TAG) DM_TAG.textContent = on ? '弹幕：开' : '弹幕：关';
+            if (DM_TAG) {
+                DM_TAG.textContent = on ? '开' : '关';
+                if (on) DM_TAG.classList.add('on'); else DM_TAG.classList.remove('on');
+            }
             if (DM_BOX) { DM_BOX.style.display = on ? 'block' : 'none'; if (!on) DM_BOX.innerHTML = ''; }
         }
 
@@ -3207,19 +3202,16 @@
             dmLast = t;
         }
 
-        /* ----- 菜单 ----- */
-        function closeMore() { if (MENU) MENU.style.display = 'none'; menuOpen = false; }
-        if (MORE) MORE.onclick = function (e) {
-            e.stopPropagation();
-            menuOpen = !menuOpen;
-            MENU.style.display = menuOpen ? 'block' : 'none';
+        /* ----- 设置面板 ----- */
+        var SETBOX = document.getElementById('kqdSet');
+        var SET_LOOP = document.getElementById('kqdSetLoop');
+        function closeMore() { if (SETBOX) SETBOX.style.display = 'none'; menuOpen = false; }
+        document.getElementById('kqdSetBtn').onclick = function () {
+            dmPaint();
+            if (SETBOX) SETBOX.style.display = 'flex';
         };
-        document.addEventListener('click', function (e) {
-            if (!menuOpen) return;
-            if (MENU && MENU.contains(e.target)) return;
-            if (MORE && MORE.contains(e.target)) return;
-            closeMore();
-        }, true);
+        document.getElementById('kqdSetClose').onclick = closeMore;
+        if (SETBOX) SETBOX.onclick = function (e) { if (e.target === SETBOX) closeMore(); };
 
         /* ----- 引导 ----- */
         function showGuide() { if (GUIDE) GUIDE.style.display = 'flex'; }
@@ -3241,7 +3233,7 @@
                 v.removeAttribute('src');
                 v.style.display = 'none';
             }
-            ['kqdVidClose', 'kqdPos', 'kqdNav', 'kqdOv'].forEach(function (id) {
+            ['kqdOv'].forEach(function (id) {
                 var el = document.getElementById(id);
                 if (el) el.style.display = 'none';
             });
@@ -3268,6 +3260,17 @@
             lsSet(K_DM_ON, dmOn() ? '0' : '1');
             dmPaint();
         };
+        function loopOn() { return lsGet(K_LOOP, '1') === '1'; }
+        function loopPaint() {
+            if (!SET_LOOP) return;
+            SET_LOOP.textContent = loopOn() ? '开' : '关';
+            if (loopOn()) SET_LOOP.classList.add('on'); else SET_LOOP.classList.remove('on');
+        }
+        if (SET_LOOP) SET_LOOP.onclick = function () {
+            lsSet(K_LOOP, loopOn() ? '0' : '1');
+            loopPaint();
+        };
+        loopPaint();
         document.getElementById('kqdHelp').onclick = function () { closeMore(); showGuide(); };
 
         var CLOUD = document.getElementById('kqdCloud');
@@ -3304,9 +3307,6 @@
             closeCloud();
             if (dmCur) dmPull(dmCur);
         };
-        MENU.addEventListener('click', function (e) {
-            if (e.target && e.target.classList && e.target.classList.contains('kqd-mi')) closeMore();
-        });
         document.getElementById('kqdDmSend').onclick = function () {
             DM_BAR.style.display = 'flex';
             if (!dmOn()) { lsSet(K_DM_ON, '1'); dmPaint(); }
@@ -3318,19 +3318,23 @@
         document.getElementById('kqdDmGo').onclick = dmPost;
         DM_INP.onkeydown = function (e) { if (e.keyCode === 13) { e.preventDefault(); dmPost(); } };
         document.getElementById('kqdVideo').addEventListener('timeupdate', dmTick);
+        document.getElementById('kqdVideo').addEventListener('ended', function () {
+            if (pv.kind !== 'v' || !pv.list.length) return;
+            var nx = pv.idx + 1;
+            if (nx >= pv.list.length) { if (!loopOn()) return; nx = 0; }
+            playAt(nx);
+        });
 
         function playVid(it) {
             if (!st.sess) return;
             dmAttach(it);
             var v = document.getElementById('kqdVideo');
-            var cl = document.getElementById('kqdVidClose');
             v.style.display = 'block';
-            cl.style.display = 'block';
             st.sess.downloadPath(it, it.name).then(function (u) {
                 v.src = u;
                 try { v.play(); } catch (e) { }
             }).catch(function () {
-                v.style.display = 'none'; cl.style.display = 'none';
+                v.style.display = 'none';
                 alert('\u8FD9\u4E2A\u89C6\u9891\u6253\u4E0D\u5F00');
             });
         }
@@ -3359,10 +3363,7 @@
             });
         }
 
-        document.getElementById('kqdVidClose').onclick = goBackPlay;
         document.getElementById('kqdOv').onclick = goBackPlay;
-        document.getElementById('kqdPrev').onclick = function () { step(-1); };
-        document.getElementById('kqdNext').onclick = function () { step(1); };
         document.getElementById('kqdNew').onclick = function () { openUrl(location.href); };
         document.getElementById('kqdUp').onclick = function () {
             if (!st.path) return;
