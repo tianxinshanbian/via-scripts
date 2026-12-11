@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      2.3.0
+// @version      2.4.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -28,13 +28,13 @@
     // 顶层页面正常挂载；iframe 里只有带着 kqplay/kqdl 参数时才进来接管播放
     var KQ_EMBED = false;
     try {
-        KQ_EMBED = (window.top !== window.self) && /[?&]kq(play|dl)=1/.test(String(location.search || ''));
+        KQ_EMBED = /[?&]kq(play|dl)=1/.test(String(location.search || ''));
     } catch (e) { KQ_EMBED = false; }
     if (window.top !== window.self && !KQ_EMBED) return;
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '2.3.0';
+    var VERSION = '2.4.0';
 
     /* ============================================================
        一、存储
@@ -1730,9 +1730,11 @@
     }
 
     function loadVideo(it, gen, root, hint) {
-        // 跨站没法带 Cookie，直接改用同源 iframe 播放
+        // 跨站带不出 Cookie：直接把分享页在新标签打开，脚本在飞牛域内接管播放
         if (!isSameOrigin(it.s.origin)) {
-            openFramePlayer(it);
+            openUrl(playUrlOf(it.s, it.e));
+            try { showToast('已在新标签打开播放'); } catch (e) { }
+            try { closeViewer(); } catch (e) { }
             return;
         }
         var sz = it.e.size || 0;
@@ -2340,7 +2342,6 @@
 
     /** 被父页面用 iframe 嵌进来时，只做一件事：把这个文件播出来 */
     function enterEmbed() {
-        if (window.top === window.self) return false;
         var q;
         try { q = new URLSearchParams(location.search); } catch (e) { return false; }
         if (!q) return false;
@@ -2374,8 +2375,19 @@
         layer.id = '__kqEmbed';
         layer.style.cssText = 'position:fixed;inset:0;background:#000;z-index:2147483600;' +
             'display:flex;align-items:center;justify-content:center;';
-        layer.innerHTML = '<div id="__kqEmbHint" style="color:#9aa0aa;font:13px/1.6 sans-serif;text-align:center;padding:20px">正在打开…</div>';
+        layer.innerHTML = '<div id="__kqEmbHint" style="color:#9aa0aa;font:13px/1.6 sans-serif;text-align:center;padding:20px">正在打开…</div>' +
+            '<div id="__kqEmbBar" style="position:fixed;left:8px;top:8px;z-index:9;display:flex;gap:8px">' +
+            '<span id="__kqEmbClose" style="padding:7px 13px;border-radius:15px;background:rgba(0,0,0,.55);color:#fff;font:12.5px/1 sans-serif">关闭</span>' +
+            '<span id="__kqEmbNew" style="padding:7px 13px;border-radius:15px;background:rgba(0,0,0,.55);color:#fff;font:12.5px/1 sans-serif">新标签</span>' +
+            '</div>';
         document.body.appendChild(layer);
+        try {
+            document.getElementById('__kqEmbClose').onclick = function () {
+                if (history.length > 1) history.back();
+                else { try { window.close(); } catch (e) { } }
+            };
+            document.getElementById('__kqEmbNew').onclick = function () { openUrl(location.href); };
+        } catch (e) { }
 
         function fail(msg) {
             var h = document.getElementById('__kqEmbHint');
