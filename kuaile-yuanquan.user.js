@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.9.4
+// @version      3.9.5
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.9.4'
+    var VERSION = '3.9.5'
 
     /* ============================================================
        一、存储
@@ -3221,13 +3221,20 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             setCrumb(it.path, it.name);
             st.sess.downloadPath(it, it.name).then(function (u) {
                 if (g !== playGen) return;
-                v.onerror = function () {
+                return binGet(u, thumbHeaders(st.sess)).then(function (b) {
                     if (g !== playGen) return;
-                    alert('\u89C6\u9891\u65E0\u6CD5\u64AD\u653E\uFF08\u53EF\u80FD\u9700\u8981\u5728\u5206\u4EAB\u57DF\u5185\u6253\u5F00\uFF09\n' + u);
-                };
-                v.src = u;
-                var pr = v.play();
-                if (pr && pr.catch) pr.catch(function () { try { v.muted = true; v.play(); } catch (ee) { } });
+                    var src0 = u;
+                    if (b && b.size) {
+                        try { src0 = URL.createObjectURL(b); } catch (e0) { src0 = u; }
+                    }
+                    v.onerror = function () {
+                        if (g !== playGen) return;
+                        alert('\u89C6\u9891\u65E0\u6CD5\u64AD\u653E\uFF08\u53EF\u80FD\u9700\u8981\u5728\u5206\u4EAB\u57DF\u5185\u6253\u5F00\uFF09\n' + u);
+                    };
+                    v.src = src0;
+                    var pr = v.play();
+                    if (pr && pr.catch) pr.catch(function () { try { v.muted = true; v.play(); } catch (ee) { } });
+                });
             }).catch(function (e) {
                 if (g !== playGen) return;
                 alert('\u53D6\u4E0D\u5230\u64AD\u653E\u5730\u5740\uFF1A' + ((e && (e.message || e)) || 'unknown'));
@@ -3255,37 +3262,50 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             var im0 = ov.querySelector('img');
             im0.style.transition = '';
             im0.style.transform = '';
-            var small = st.sess.thumbUrl(it, 'medium');
-            var big = st.sess.thumbUrl(it, 'big');
-            if (small) im0.src = small;
-            ov.style.display = 'flex';
-            pushPlay();
-            var gen0 = pv.idx;
             var tip = document.getElementById('kqdOvTip');
             function say(t) {
                 if (!tip) return;
                 tip.textContent = t || '';
                 tip.style.display = t ? 'block' : 'none';
             }
-            say('\u52A0\u8F7D\u4E2D\u2026');
+            var keyB = st.sess.sid + '|' + it.fileId + '|big|' + it.path;
+            var keyS = st.sess.sid + '|' + it.fileId + '|medium|' + it.path;
+            if (TH.urls[keyB]) { im0.src = TH.urls[keyB]; say(''); }
+            else if (TH.urls[keyS]) { im0.src = TH.urls[keyS]; say(''); }
+            else {
+                var small = st.sess.thumbUrl(it, 'medium');
+                if (small) im0.src = small;
+                say('\u52A0\u8F7D\u4E2D\u2026');
+            }
             im0.onload = function () { say(''); };
-            im0.onerror = function () { say('\u52A0\u8F7D\u5931\u8D25'); };
-            var pre = new Image();
-            pre.onload = function () {
-                if (pv.idx !== gen0) return;
-                im0.src = big;
-                say('');
-            };
-            pre.onerror = function () {
-                if (pv.idx !== gen0) return;
-                say('\u539F\u56FE\u52A0\u8F7D\u5931\u8D25\uFF0C\u5F53\u524D\u4E3A\u7F29\u7565\u56FE');
-                setTimeout(function () { if (pv.idx === gen0) say(''); }, 2200);
-            };
-            pre.src = big;
+            im0.onerror = function () { };
+            ov.style.display = 'flex';
+            pushPlay();
+            placeUI(pv.list.length);
+            var gen0 = pv.idx;
+            if (!TH.urls[keyB]) {
+                binGet(st.sess.thumbUrl(it, 'big'), thumbHeaders(st.sess)).then(function (b) {
+                    if (pv.idx !== gen0) return;
+                    if (!b || !b.size) throw new Error('empty');
+                    var u2 = URL.createObjectURL(b);
+                    thumbPush(keyB, u2);
+                    im0.src = u2;
+                    say('');
+                }).catch(function () {
+                    if (pv.idx !== gen0) return;
+                    say('\u539F\u56FE\u52A0\u8F7D\u5931\u8D25\uFF0C\u53EF\u957F\u6309\u4E0B\u8F7D\u67E5\u770B');
+                    setTimeout(function () { if (pv.idx === gen0) say(''); }, 2600);
+                });
+            }
             (function prefetchNext() {
                 var nx = pv.list[pv.idx + 1];
                 if (!nx) return;
-                try { var im = new Image(); im.src = st.sess.thumbUrl(nx, 'big'); } catch (e) { }
+                var kn = st.sess.sid + '|' + nx.fileId + '|big|' + nx.path;
+                if (TH.urls[kn]) return;
+                binGet(st.sess.thumbUrl(nx, 'big'), thumbHeaders(st.sess)).then(function (b) {
+                    if (!b || !b.size) return;
+                    try { thumbPush(kn, URL.createObjectURL(b)); } catch (e) { }
+                }).catch(function () { });
             })();
             try {
                 st.sess.downloadPath(it, it.name).then(function (u0) {
