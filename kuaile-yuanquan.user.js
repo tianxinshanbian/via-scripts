@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.3.1
+// @version      3.4.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.3.1';
+    var VERSION = '3.4.0'
 
     /* ============================================================
        一、存储
@@ -47,6 +47,8 @@
     var K_POS = 'kl_ball_pos';
     var K_SHOWNAME = 'kl_show_name';
     var K_HD = 'kl_thumb_hd';
+    var K_DM = 'kl_dm|';
+    var K_DM_ON = 'kl_dm_on';
     var K_LOOSE = 'kl_include_loose';
 
     var DEFAULT_SRC = 'https://5ddd.com/xiaoying113/s/f2768912fcbf4b32be';
@@ -2794,7 +2796,22 @@
             '#__kqDir #kqdVidClose{position:fixed;left:9px;top:9px;z-index:16;display:none;}' +
             '#__kqDir #kqdOv{position:fixed;inset:0;background:#000;z-index:13;display:none;' +
             'align-items:center;justify-content:center;}' +
-            '#__kqDir #kqdOv img{max-width:100%;max-height:100%;object-fit:contain;}';
+            '#__kqDir #kqdOv img{max-width:100%;max-height:100%;object-fit:contain;}' +
+            '#__kqDir #kqdDmBox{position:fixed;left:0;right:0;top:0;bottom:0;z-index:15;overflow:hidden;' +
+            'pointer-events:none;display:none;padding-top:9%;}' +
+            '#__kqDir .kqd-dm{position:absolute;left:100%;white-space:nowrap;font-size:15.5px;font-weight:600;' +
+            'color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 4px rgba(0,0,0,.9);will-change:transform;' +
+            'animation-name:kqdDmRun;animation-timing-function:linear;animation-fill-mode:forwards;}' +
+            '@keyframes kqdDmRun{from{transform:translateX(0)}to{transform:translateX(calc(-100% - 100vw))}}' +
+            '#__kqDir #kqdDmBtns{position:fixed;right:9px;top:50px;z-index:17;display:none;flex-direction:column;gap:6px;}' +
+            '#__kqDir #kqdDmBar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:none;gap:6px;align-items:center;' +
+            'padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));background:rgba(18,20,24,.97);}' +
+            '#__kqDir #kqdDmIn{flex:1;min-width:0;height:32px;border-radius:16px;border:1px solid #34383f;' +
+            'background:#0f1115;color:#eef;font-size:13.5px;padding:0 12px;font-family:inherit;outline:none;}' +
+            '#__kqDir #kqdDmGo{padding:6px 14px;border-radius:16px;background:#3a6df0;color:#fff;border:none;' +
+            'font-size:13px;flex:0 0 auto;}' +
+            '#__kqDir #kqdDmCl{padding:6px 12px;border-radius:16px;background:#2a2e36;color:#cfd3dc;border:none;' +
+            'font-size:13px;flex:0 0 auto;}';
         (document.head || document.documentElement).appendChild(style);
 
         var root = document.createElement('div');
@@ -2817,6 +2834,16 @@
             '<div id="kqdNav">' +
             '<button class="kqd-btn" id="kqdPrev">上个</button>' +
             '<button class="kqd-btn" id="kqdNext">下个</button>' +
+            '</div>' +
+            '<div id="kqdDmBox"></div>' +
+            '<div id="kqdDmBtns">' +
+            '<button class="kqd-btn" id="kqdDmToggle">弹幕 开</button>' +
+            '<button class="kqd-btn" id="kqdDmSend">发弹幕</button>' +
+            '</div>' +
+            '<div id="kqdDmBar">' +
+            '<input id="kqdDmIn" maxlength="40" placeholder="发条弹幕…（只在本机可见）">' +
+            '<button id="kqdDmGo">发送</button>' +
+            '<button id="kqdDmCl">收起</button>' +
             '</div>' +
             '<div id="kqdOv"><img alt=""></div>';
         document.body.appendChild(root);
@@ -2894,6 +2921,7 @@
             if (i >= pv.list.length) i = pv.list.length - 1;
             pv.idx = i;
             var it = pv.list[i];
+            dmAttach(it);
             var v = document.getElementById('kqdVideo');
             v.style.display = 'block';
             document.getElementById('kqdVidClose').style.display = 'block';
@@ -2982,8 +3010,104 @@
             else { st.sel[key] = 1; card.classList.add('sel'); }
         }
 
+        /* ---------- 弹幕：本地留言，按视频名对应 ---------- */
+        var DM_BOX = document.getElementById('kqdDmBox');
+        var DM_BTNS = document.getElementById('kqdDmBtns');
+        var DM_BAR = document.getElementById('kqdDmBar');
+        var DM_INP = document.getElementById('kqdDmIn');
+        var DM_TAG = document.getElementById('kqdDmToggle');
+        var dmCur = '', dmLast = 0;
+
+        function dmSid() {
+            var m = String(location.pathname).match(/\/s\/([0-9A-Za-z]+)/);
+            return m ? m[1] : 'x';
+        }
+        function dmKeyOf(it) { return K_DM + dmSid() + '|' + (it.path || it.name || ''); }
+        function dmRead(k) { try { return JSON.parse(lsGet(k, '[]')) || []; } catch (e) { return []; } }
+        function dmWrite(k, a) { lsSet(k, JSON.stringify(a.slice(-800))); }
+        function dmOn() { return lsGet(K_DM_ON, '1') === '1'; }
+
+        function dmPaint() {
+            var on = dmOn();
+            if (DM_TAG) DM_TAG.textContent = on ? '弹幕 开' : '弹幕 关';
+            if (DM_BOX) { DM_BOX.style.display = on ? 'block' : 'none'; if (!on) DM_BOX.innerHTML = ''; }
+        }
+
+        function dmAttach(it) {
+            dmCur = dmKeyOf(it);
+            dmLast = 0;
+            if (DM_BOX) DM_BOX.innerHTML = '';
+            if (DM_BTNS) DM_BTNS.style.display = 'flex';
+            dmPaint();
+        }
+
+        function dmDetach() {
+            dmCur = '';
+            if (DM_BOX) DM_BOX.innerHTML = '';
+            if (DM_BTNS) DM_BTNS.style.display = 'none';
+            if (DM_BAR) DM_BAR.style.display = 'none';
+        }
+
+        function dmFly(txt) {
+            if (!DM_BOX || !dmOn()) return;
+            var d = document.createElement('div');
+            d.className = 'kqd-dm';
+            d.textContent = txt;
+            d.style.top = (5 + Math.random() * 44).toFixed(1) + '%';
+            d.style.animationDuration = (7.5 + Math.random() * 3).toFixed(1) + 's';
+            DM_BOX.appendChild(d);
+            setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 12000);
+        }
+
+        function dmTick() {
+            if (!dmCur) return;
+            var v = document.getElementById('kqdVideo');
+            if (!v) return;
+            var cur = v.currentTime || 0;
+            if (v.paused || cur < dmLast || cur - dmLast > 2.5) { dmLast = cur; return; }
+            var arr = dmRead(dmCur);
+            for (var i = 0; i < arr.length; i++) {
+                var d = arr[i];
+                if (d && d.x && d.t > dmLast && d.t <= cur + 0.06) dmFly(d.x);
+            }
+            dmLast = cur;
+        }
+
+        function dmPost() {
+            if (!dmCur) return;
+            var txt = String(DM_INP.value || '').replace(/\s+/g, ' ').trim();
+            if (!txt) return;
+            var v = document.getElementById('kqdVideo');
+            var t = (v && !isNaN(v.currentTime)) ? Math.round(v.currentTime * 10) / 10 : 0;
+            var arr = dmRead(dmCur);
+            arr.push({ t: t, x: txt.slice(0, 40), ts: Date.now() });
+            dmWrite(dmCur, arr);
+            DM_INP.value = '';
+            lsSet(K_DM_ON, '1');
+            dmPaint();
+            dmFly(txt);
+            dmLast = t;
+        }
+
+        if (DM_TAG) DM_TAG.onclick = function () {
+            lsSet(K_DM_ON, dmOn() ? '0' : '1');
+            dmPaint();
+        };
+        document.getElementById('kqdDmSend').onclick = function () {
+            DM_BAR.style.display = 'flex';
+            if (!dmOn()) { lsSet(K_DM_ON, '1'); dmPaint(); }
+            var v = document.getElementById('kqdVideo');
+            if (v) { try { v.pause(); } catch (e) { } }
+            setTimeout(function () { try { DM_INP.focus(); } catch (e) { } }, 60);
+        };
+        document.getElementById('kqdDmCl').onclick = function () { DM_BAR.style.display = 'none'; };
+        document.getElementById('kqdDmGo').onclick = dmPost;
+        DM_INP.onkeydown = function (e) { if (e.keyCode === 13) { e.preventDefault(); dmPost(); } };
+        document.getElementById('kqdVideo').addEventListener('timeupdate', dmTick);
+
         function playVid(it) {
             if (!st.sess) return;
+            dmAttach(it);
             var v = document.getElementById('kqdVideo');
             var cl = document.getElementById('kqdVidClose');
             v.style.display = 'block';
@@ -3026,6 +3150,7 @@
             try { v.pause(); } catch (e) { }
             v.removeAttribute('src'); v.style.display = 'none';
             this.style.display = 'none';
+            dmDetach();
             var pp = document.getElementById('kqdPos');
             if (pp) pp.style.display = 'none';
             var nav = document.getElementById('kqdNav');
