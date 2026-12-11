@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      2.2.0
+// @version      2.3.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -25,11 +25,16 @@
 (function () {
     'use strict';
 
-    if (window.top !== window.self) return;
+    // 顶层页面正常挂载；iframe 里只有带着 kqplay/kqdl 参数时才进来接管播放
+    var KQ_EMBED = false;
+    try {
+        KQ_EMBED = (window.top !== window.self) && /[?&]kq(play|dl)=1/.test(String(location.search || ''));
+    } catch (e) { KQ_EMBED = false; }
+    if (window.top !== window.self && !KQ_EMBED) return;
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '2.2.0';
+    var VERSION = '2.3.0';
 
     /* ============================================================
        一、存储
@@ -292,6 +297,70 @@
         } catch (e) { return false; }
     }
 
+    /**
+     * 跨站播放：下载地址只认 Cookie，外层页面发不出去。
+     * 做法是在飞牛域名下开一个同源 iframe，让播放发生在它自己的域里。
+     */
+    function playUrlOf(s, entry) {
+        return s.origin + '/s/' + s.sid +
+            '?kqplay=1' +
+            '&kqp=' + encodeURIComponent(entry.path || '') +
+            '&kqf=' + encodeURIComponent(entry.fileId || 0) +
+            '&kqn=' + encodeURIComponent(entry.name || '');
+    }
+
+    function dlUrlOf(s, e) {
+        return s.origin + '/s/' + s.sid +
+            '?kqdl=1' +
+            '&kqp=' + encodeURIComponent(e.path || '') +
+            '&kqf=' + encodeURIComponent(e.fileId || 0) +
+            '&kqn=' + encodeURIComponent(e.name || '');
+    }
+
+    function openFramePlayer(it) {
+        var s = it.s;
+        var url = playUrlOf(s, it.e);
+        var old = document.getElementById('__kqFrame');
+        if (old && old.parentNode) old.parentNode.removeChild(old);
+
+        var box = document.createElement('div');
+        box.id = '__kqFrame';
+        box.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#000;';
+
+        var fr = document.createElement('iframe');
+        fr.src = url;
+        fr.setAttribute('allow', 'autoplay; fullscreen; encrypted-media');
+        fr.setAttribute('referrerpolicy', 'no-referrer');
+        fr.style.cssText = 'width:100%;height:100%;border:0;display:block;background:#000;';
+        box.appendChild(fr);
+
+        var bar = document.createElement('div');
+        bar.style.cssText = 'position:absolute;right:8px;top:8px;z-index:5;display:flex;gap:8px;';
+        var mk = function (txt, fn) {
+            var b = document.createElement('button');
+            b.textContent = txt;
+            b.style.cssText = 'padding:7px 13px;border-radius:15px;border:none;' +
+                'background:rgba(0,0,0,.55);color:#fff;font-size:12.5px;';
+            b.onclick = fn;
+            return b;
+        };
+        bar.appendChild(mk('新标签', function () { openUrl(url); }));
+        bar.appendChild(mk('关闭', function () {
+            if (box.parentNode) box.parentNode.removeChild(box);
+            window.removeEventListener('message', onMsg);
+        }));
+        box.appendChild(bar);
+        document.body.appendChild(box);
+
+        function onMsg(e) {
+            if (!e.data || e.data.kq !== 'playfail') return;
+            showToast('这个视频在弹窗里播不了，点「新标签」再试');
+            window.removeEventListener('message', onMsg);
+        }
+        window.addEventListener('message', onMsg);
+        try { closeViewer(); } catch (e) { }
+    }
+
     /* ---------- 取字节（带状态码校验与诊断） ---------- */
     var KQ_DIAG = { log: [] };
     function dlog(s) {
@@ -533,7 +602,9 @@
         this.token = token || '';
         // 同源时把凭证写进页面 Cookie，<video src> 和 <a download> 才能自己带上
         if (this.token && isSameOrigin(origin)) {
+            // 先设最普通的，确保一定生效；再尝试放宽到跨站可用
             try { document.cookie = sid + '=' + this.token + '; path=/'; } catch (e) { }
+            try { document.cookie = sid + '=' + this.token + '; path=/; SameSite=None; Secure'; } catch (e) { }
         }
     }
 
@@ -663,13 +734,18 @@
         function pwdAt(origin) {
             var body = JSON.stringify({ shareId: p.sid, passwd: password || null });
             var path = '/s/' + p.sid + '/api/v1/share/pwd';
-            return gm('POST', origin + path, {
+            var hdrs = {
                 'Content-Type': 'application/json',
                 'accept': 'application/json',
                 'user-agent': UA,
                 'auth': '0000000000000000',
                 'authx': authx(path, body)
-            }, body, 20000).then(function (r) {
+            };
+            // 同源一律走 fetch：iframe 里可能没有 GM，且同源不需要跨域许可
+            var req = isSameOrigin(origin)
+                ? sameJson('POST', origin + path, hdrs, body, 20000)
+                : gm('POST', origin + path, hdrs, body, 20000);
+            return req.then(function (r) {
                 var j;
                 try { j = JSON.parse(r.text || '{}'); } catch (e) { throw new Error('接口返回异常'); }
                 if (j.code === 3000008 || j.code === 3000009) {
@@ -1457,7 +1533,8 @@
             if (it.e.size && it.e.size > 150 * 1024 * 1024) { openUrl(u); return 'link'; }
             return fetchFileBytes(u, it.s).then(function (r) {
                 if (r && r.ok && r.blob && saveBlob(r.blob, it.e.name)) return 'blob';
-                openUrl(u);
+                // 跨站取不到字节，就交回它自己的域去下（同源才认 Cookie）
+                openUrl(dlUrlOf(it.s, it.e));
                 return 'link';
             });
         });
@@ -1653,6 +1730,11 @@
     }
 
     function loadVideo(it, gen, root, hint) {
+        // 跨站没法带 Cookie，直接改用同源 iframe 播放
+        if (!isSameOrigin(it.s.origin)) {
+            openFramePlayer(it);
+            return;
+        }
         var sz = it.e.size || 0;
         if (sz > 150 * 1024 * 1024) {
             hint.textContent = '文件太大（' + bytesOf(sz) + '，请点下方下载后播放';
@@ -2256,6 +2338,107 @@
     if (!RUNNABLE) return;
     if (/^(chrome|about|edge|view-source)/i.test(PROTO)) return;
 
+    /** 被父页面用 iframe 嵌进来时，只做一件事：把这个文件播出来 */
+    function enterEmbed() {
+        if (window.top === window.self) return false;
+        var q;
+        try { q = new URLSearchParams(location.search); } catch (e) { return false; }
+        if (!q) return false;
+        var isPlay = q.get('kqplay') === '1';
+        var isDl = q.get('kqdl') === '1';
+        if (!isPlay && !isDl) return false;
+
+        var entryPath = q.get('kqp') || '';
+        var entryFid = Number(q.get('kqf') || 0);
+        var entryName = q.get('kqn') || '';
+        if (!entryPath) return true;
+
+        var mm = String(location.pathname || '').match(/^(.*\/s\/[0-9A-Za-z]{8,})/);
+        var shareUrl = location.origin + (mm ? mm[1] : '');
+        if (!mm) return true;
+
+        // 把原页面藏掉，只留我们的播放层
+        try {
+            var st = document.createElement('style');
+            st.textContent = 'html,body{background:#000 !important;margin:0 !important;overflow:hidden !important;}' +
+                'body > *:not(#__kqEmbed){display:none !important;}';
+            (document.head || document.documentElement).appendChild(st);
+            var kids = document.body.children;
+            for (var i = kids.length - 1; i >= 0; i--) {
+                if (kids[i].id === '__kqEmbed') continue;
+                kids[i].style.setProperty('display', 'none', 'important');
+            }
+        } catch (e) { }
+
+        var layer = document.createElement('div');
+        layer.id = '__kqEmbed';
+        layer.style.cssText = 'position:fixed;inset:0;background:#000;z-index:2147483600;' +
+            'display:flex;align-items:center;justify-content:center;';
+        layer.innerHTML = '<div id="__kqEmbHint" style="color:#9aa0aa;font:13px/1.6 sans-serif;text-align:center;padding:20px">正在打开…</div>';
+        document.body.appendChild(layer);
+
+        function fail(msg) {
+            var h = document.getElementById('__kqEmbHint');
+            if (h) h.textContent = msg;
+            try { parent.postMessage({ kq: 'playfail' }, '*'); } catch (e) { }
+        }
+
+        if (isDl) {
+            var dh = document.getElementById('__kqEmbHint');
+            if (dh) dh.textContent = '正在准备下载…';
+            openShare(shareUrl).then(function (sess) {
+                return sess.downloadPath({
+                    path: entryPath, fileId: entryFid, name: entryName
+                }, entryName);
+            }).then(function (u) {
+                if (!aDownload(u, entryName)) { openUrl(u); }
+                var h = document.getElementById('__kqEmbHint');
+                if (h) h.textContent = '已开始下载：' + entryName;
+            }).catch(function () {
+                fail('下载失败，这个分享可能需要密码');
+            });
+            return true;
+        }
+
+        openShare(shareUrl).then(function (sess) {
+            return sess.downloadPath({
+                path: entryPath, fileId: entryFid, name: entryName
+            }, entryName);
+        }).then(function (u) {
+            var v = document.createElement('video');
+            v.controls = true;
+            v.playsInline = true;
+            v.setAttribute('webkit-playsinline', 'true');
+            v.setAttribute('x5-playsinline', 'true');
+            v.setAttribute('preload', 'auto');
+            v.style.cssText = 'width:100%;height:100%;object-fit:contain;background:#000;';
+
+            var ok = false;
+            var tm = setTimeout(function () {
+                if (ok) return;
+                fail('加载超时，可能是这个分享需要密码，或浏览器拦了跨站 Cookie');
+            }, 9000);
+
+            v.onloadedmetadata = function () {
+                ok = true;
+                clearTimeout(tm);
+                var h = document.getElementById('__kqEmbHint');
+                if (h) h.remove();
+            };
+            v.onerror = function () {
+                clearTimeout(tm);
+                if (!ok) fail('这个编码播不了，可点「新标签」用原生播放器看');
+            };
+            v.src = u;
+            document.body.appendChild(layer);
+            layer.appendChild(v);
+            setTimeout(function () { try { v.play(); } catch (e) { } }, 200);
+        }).catch(function () {
+            fail('打不开，这个分享可能需要密码');
+        });
+        return true;
+    }
+
     /** 在飞牛分享页里，把当前这条分享接管进列表并顺手打开面板 */
     function adoptPageShare() {
         if (!/5ddd\.com$/i.test(location.hostname || '')) return;
@@ -2282,6 +2465,7 @@
     }
 
     function boot() {
+        try { if (enterEmbed()) return; } catch (e) { }
         try { mount(); } catch (e) { }
         setTimeout(function () {
             try { adoptPageShare(); } catch (e) { }
