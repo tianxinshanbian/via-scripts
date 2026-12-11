@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.9.6
+// @version      3.9.7
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.9.6'
+    var VERSION = '3.9.7'
 
     /* ============================================================
        一、存储
@@ -517,6 +517,30 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             if (b && b.size) return b;
             return fetchBin(url);
         });
+    }
+
+    var VC = { urls: {}, order: [], limit: 3 };
+    var VC_MAX = 80 * 1024 * 1024;
+    function vcPush(k, u) {
+        if (VC.urls[k]) { try { URL.revokeObjectURL(u); } catch (e) { } return; }
+        VC.urls[k] = u;
+        VC.order.push(k);
+        while (VC.order.length > VC.limit) {
+            var ok = VC.order.shift();
+            if (ok === k) continue;
+            try { URL.revokeObjectURL(VC.urls[ok]); } catch (e) { }
+            delete VC.urls[ok];
+        }
+    }
+    function snapVideo(v) {
+        try {
+            if (!v || !v.videoWidth || v.readyState < 2) return '';
+            var w = 320, h = Math.max(1, Math.round(320 * v.videoHeight / v.videoWidth));
+            var c = document.createElement('canvas');
+            c.width = w; c.height = h;
+            c.getContext('2d').drawImage(v, 0, 0, w, h);
+            return c.toDataURL('image/jpeg', 0.55);
+        } catch (e) { return ''; }
     }
 
     function blobToBytes(blob) {
@@ -3208,40 +3232,66 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             if (!st.sess || !pv.list.length) return;
             if (i < 0) i = 0;
             if (i >= pv.list.length) i = pv.list.length - 1;
+            var prev = pv.idx;
             pv.idx = i;
             var it = pv.list[i];
             dmAttach(it);
             pushPlay();
             var v = document.getElementById('kqdVideo');
             var g = ++playGen;
+            var poster = '';
+            if (i !== prev && v && v.style.display === 'block') poster = snapVideo(v);
             try { v.pause(); } catch (e) { }
             v.style.display = 'block';
             v.loop = loopOn();
+            v.poster = poster || '';
             placeUI(pv.list.length);
             setCrumb(it.path, it.name);
-            st.sess.downloadPath(it, it.name).then(function (u) {
-                if (g !== playGen) return;
-                return binGet(u, thumbHeaders(st.sess)).then(function (b) {
+            var vk = 'v|' + st.sess.sid + '|' + it.fileId + '|' + it.path;
+            function apply(src0) {
+                v.onerror = function () {
                     if (g !== playGen) return;
-                    var src0 = u;
-                    if (b && b.size) {
-                        try { src0 = URL.createObjectURL(b); } catch (e0) { src0 = u; }
-                    }
-                    v.onerror = function () {
+                    alert('\u89C6\u9891\u65E0\u6CD5\u64AD\u653E\uFF08\u53EF\u80FD\u9700\u8981\u5728\u5206\u4EAB\u57DF\u5185\u6253\u5F00\uFF09');
+                };
+                v.src = src0;
+                var pr = v.play();
+                if (pr && pr.catch) pr.catch(function () { try { v.muted = true; v.play(); } catch (ee) { } });
+            }
+            if (VC.urls[vk]) {
+                apply(VC.urls[vk]);
+            } else {
+                st.sess.downloadPath(it, it.name).then(function (u) {
+                    if (g !== playGen) return;
+                    return binGet(u, thumbHeaders(st.sess)).then(function (b) {
                         if (g !== playGen) return;
-                        alert('\u89C6\u9891\u65E0\u6CD5\u64AD\u653E\uFF08\u53EF\u80FD\u9700\u8981\u5728\u5206\u4EAB\u57DF\u5185\u6253\u5F00\uFF09\n' + u);
-                    };
-                    v.src = src0;
-                    var pr = v.play();
-                    if (pr && pr.catch) pr.catch(function () { try { v.muted = true; v.play(); } catch (ee) { } });
+                        var src0 = u;
+                        if (b && b.size && b.size <= VC_MAX) {
+                            try { var u2 = URL.createObjectURL(b); vcPush(vk, u2); src0 = u2; } catch (e0) { src0 = u; }
+                        }
+                        apply(src0);
+                    });
+                }).catch(function (e) {
+                    if (g !== playGen) return;
+                    alert('\u53D6\u4E0D\u5230\u64AD\u653E\u5730\u5740\uFF1A' + ((e && (e.message || e)) || 'unknown'));
+                    placeUI(pv.list.length);
                 });
-            }).catch(function (e) {
-                if (g !== playGen) return;
-                alert('\u53D6\u4E0D\u5230\u64AD\u653E\u5730\u5740\uFF1A' + ((e && (e.message || e)) || 'unknown'));
-                placeUI(pv.list.length);
-            });
-            var nx = pv.list[i + 1];
-            if (nx) { try { var pr = new Image(); pr.src = st.sess.thumbUrl(nx, 'medium'); } catch (e) { } }
+            }
+            // 上下预缓存：提前把上一个 / 下一个视频拿成 blob
+            (function vcAround() {
+                [i + 1, i - 1].forEach(function (k) {
+                    var nx = pv.list[k];
+                    if (!nx || !isVid(nx)) return;
+                    var key = 'v|' + st.sess.sid + '|' + nx.fileId + '|' + nx.path;
+                    if (VC.urls[key]) return;
+                    st.sess.downloadPath(nx, nx.name).then(function (u) {
+                        return binGet(u, thumbHeaders(st.sess)).then(function (b) {
+                            if (!b || !b.size || b.size > VC_MAX) return;
+                            if (VC.urls[key]) return;
+                            try { vcPush(key, URL.createObjectURL(b)); } catch (e) { }
+                        });
+                    }).catch(function () { });
+                });
+            })();
         }
 
         function openPlayer(it) {
