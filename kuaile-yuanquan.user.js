@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.8.5
+// @version      3.9.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.8.5'
+    var VERSION = '3.9.0'
 
     /* ============================================================
        一、存储
@@ -708,6 +708,10 @@ var K_DM_EP_T = 'kl_dm_ep_t';
 
     ShareSession.prototype.downloadPath = function (entry, filename) {
         var self = this;
+        if (entry && entry.photoUUID) {
+            return Promise.resolve(this.origin + '/s/' + this.sid + '/busapi/p/api/v1/stream/p/t/' +
+                entry.fileId + '/m/' + entry.photoUUID + '?st=' + encodeURIComponent(this.token || ''));
+        }
         var payload = {
             files: [{ path: entry.path, fileId: entry.fileId, name: entry.name }],
             shareId: this.sid,
@@ -740,11 +744,131 @@ var K_DM_EP_T = 'kl_dm_ep_t';
     };
 
     ShareSession.prototype.thumbUrl = function (entry, size) {
+        if (entry && entry.photoUUID) {
+            var seg = (size === 'big' || size === 'original') ? 'm' : 's';
+            return this.origin + '/s/' + this.sid + '/busapi/p/api/v1/stream/p/t/' +
+                entry.fileId + '/' + seg + '/' + entry.photoUUID + '?st=' + encodeURIComponent(this.token || '');
+        }
         if (!entry.fileId) return '';
         return this.origin + '/s/thumb/' + this.sid +
             '?fileId=' + encodeURIComponent(entry.fileId) +
             '&path=' + encodeURIComponent(entry.path) +
             '&size=' + (size || 'medium');
+    };
+
+    /* ---------- 相册分享（type=2）支持 ----------
+       busapi 需要 authx 签名，签名函数只有页面自己的 chunk 里有，
+       所以动态 import 该 chunk 拿到函数直接用，避免复刻算法。 */
+    var SIGNER = {};
+    function signerFor(sid) {
+        if (SIGNER[sid]) return SIGNER[sid];
+        var rel = '/s/busstatic/' + sid + '/2/p/s/assets/';
+        var cands = [];
+        try {
+            performance.getEntriesByType('resource').forEach(function (e) {
+                var n = e.name;
+                if (n.indexOf(location.origin + rel) === 0 && /\.js(\?|$)/.test(n) && cands.indexOf(n) < 0) cands.push(n);
+            });
+        } catch (e) { }
+        var known = location.origin + rel + 'dIo5pnlBeUpK49zI.js';
+        var k = cands.indexOf(known);
+        if (k >= 0) cands.splice(k, 1);
+        cands.unshift(known);
+
+        var pr = new Promise(function (resolve, reject) {
+            var i = 0;
+            function next() {
+                if (i >= cands.length) { reject(new Error('\u627E\u4E0D\u5230\u7B7E\u540D\u6A21\u5757')); return; }
+                var u = cands[i++];
+                Promise.resolve().then(function () { return import(u); }).then(function (m) {
+                    var ks = Object.keys(m || {});
+                    for (var j = 0; j < ks.length; j++) {
+                        var fn = m[ks[j]];
+                        if (typeof fn !== 'function') continue;
+                        try {
+                            var r = fn({ method: 'GET', url: '/x' });
+                            if (typeof r === 'string' && r.indexOf('sign=') >= 0) { resolve(fn); return; }
+                        } catch (e) { }
+                    }
+                    next();
+                }).catch(next);
+            }
+            next();
+        });
+        SIGNER[sid] = pr;
+        return pr;
+    }
+
+    ShareSession.prototype.busGet = function (rel, params) {
+        var self = this;
+        var path = '/s/' + this.sid + '/busapi/p' + rel;
+        var qs = params ? '?' + new URLSearchParams(params).toString() : '';
+        return signerFor(this.sid).then(function (sign) {
+            var arg = { method: 'GET', url: path };
+            if (params) arg.params = params;
+            var h = { 'authx': sign(arg), 'accept': 'application/json', 'user-agent': UA };
+            return sameJson('GET', self.origin + path + qs, h, null, 30000);
+        }).then(function (r) {
+            var j;
+            try { j = JSON.parse(r.text || '{}'); } catch (e) { throw new Error('\u63A5\u53E3\u8FD4\u56DE\u5F02\u5E38'); }
+            if (j.code !== 0) throw new Error(j.msg || ('code ' + j.code));
+            return j.data;
+        });
+    };
+
+    ShareSession.prototype.albumBase = function () {
+        var self = this;
+        var path = '/s/' + this.sid + '/busapi/base';
+        return signerFor(this.sid).then(function (sign) {
+            var h = { 'authx': sign({ method: 'GET', url: path }), 'accept': 'application/json', 'user-agent': UA };
+            return sameJson('GET', self.origin + path, h, null, 20000);
+        }).then(function (r) {
+            var j;
+            try { j = JSON.parse(r.text || '{}'); } catch (e) { throw new Error('\u63A5\u53E3\u8FD4\u56DE\u5F02\u5E38'); }
+            if (j.code !== 0) throw new Error(j.msg || '\u8BFB\u53D6\u76F8\u518C\u5931\u8D25');
+            return j.data;
+        });
+    };
+
+    /** 相册全量照片（分页拉取） */
+    ShareSession.prototype.albumItems = function () {
+        var self = this;
+        return this.albumBase().then(function (b) {
+            self.albumId = b.albumId;
+            self.albumName = b.name || '';
+            var out = [], limit = 200, offset = 0, guard = 0;
+            function page() {
+                if (++guard > 25) return out;
+                return self.busGet('/api/v1/album/normal/getList', {
+                    albumId: b.albumId,
+                    offset: offset,
+                    limit: limit,
+                    sortDirection: 'desc',
+                    startTime: '2000:01:01 00:00:00',
+                    endTime: '2099:12:31 23:59:59'
+                }).then(function (d) {
+                    var list = (d && d.list) || [];
+                    for (var i = 0; i < list.length; i++) {
+                        var it = list[i];
+                        out.push({
+                            isDir: false,
+                            name: it.fileName || ('photo_' + it.id + '.' + (it.fileType || 'jpg')),
+                            path: it.filePath || '',
+                            fileId: it.id,
+                            photoUUID: it.photoUUID,
+                            dateTime: it.dateTime,
+                            width: it.width,
+                            height: it.height,
+                            fileSize: it.fileSize
+                        });
+                    }
+                    offset += list.length;
+                    if (list.length < limit) return out;
+                    return page();
+                });
+            }
+            return page();
+        });
     };
 
     /** 打开分享：先按 host 直连，失败再用 FN Connect 换地址 */
@@ -3126,6 +3250,12 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             grid.innerHTML = '<div class="kqd-tip">\u6B63\u5728\u8BFB\u53D6\u2026</div>';
             openShare(shareUrl).then(function (sess) {
                 st.sess = sess;
+                if (sess.type === 2) {
+                    st.isAlbum = true;
+                    setCrumb('', sess.shareName || '\u76F8\u518C\u5206\u4EAB');
+                    return sess.albumItems();
+                }
+                st.isAlbum = false;
                 return sess.list(path || '', fid || 0);
             }).then(function (items) {
                 if (gen !== st.gen) return;
