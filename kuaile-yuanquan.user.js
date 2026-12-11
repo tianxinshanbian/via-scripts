@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.8.3
+// @version      3.8.4
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -1200,6 +1200,8 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                 if (!accept(b)) throw new Error('no');
             }).catch(function () {
                 img.classList.add('kq-noimg');
+                var cd0 = img.parentNode;
+                if (cd0 && cd0.classList) cd0.classList.add('fail');
             });
         }
 
@@ -2790,12 +2792,15 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             '#__kqDir .kqd-ri{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
             '#__kqDir .kqd-rs{flex:none;color:#8b8f9a;font-size:11px;}' +
             '#__kqDir .kqd-rg{flex:none;color:#3a6df0;font-size:13px;}' +
-            '#__kqDir .kqd-cd{position:relative;width:100%;background:#1b1e24;' +
-            'border-radius:4px;overflow:hidden;}' +
-            '#__kqDir .kqd-cd.dc{aspect-ratio:1 / 1;padding-top:0;}' +
+            '#__kqDir .kqd-cd{position:relative;width:100%;height:0;padding-top:133%;background:#1b1e24;' +
+            'border-radius:5px;overflow:hidden;}' +
+            '#__kqDir .kqd-cd.dc{padding-top:100%;}' +
             '#__kqDir .kqd-cd.sel{outline:2px solid #3a6df0;outline-offset:-2px;}' +
-            '#__kqDir .kqd-cd img{display:block;width:100%;height:auto;aspect-ratio:9 / 16;object-fit:cover;' +
+            '#__kqDir .kqd-cd img{position:absolute;left:0;top:0;width:100%;height:100%;display:block;object-fit:cover;' +
             'background:#1b1e24;}' +
+            '#__kqDir .kqd-cd.fail:after{content:attr(data-nm);position:absolute;left:0;top:0;right:0;bottom:0;display:flex;' +
+            'align-items:center;justify-content:center;padding:8px;font-size:11px;line-height:1.35;color:#8b8f9a;' +
+            'text-align:center;word-break:break-all;overflow:hidden;}' +
             '#__kqDir .kqd-fd{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;' +
             'justify-content:center;gap:5px;font-size:12px;color:#cfd3dc;padding:6px;text-align:center;word-break:break-all;}' +
             '#__kqDir .kqd-fd b{font-size:25px;line-height:1;}' +
@@ -2967,7 +2972,8 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                     cols[ci] += '<div class="kqd-cd dc" data-i="' + i + '"><div class="kqd-fd"><b>\uD83D\uDCC1</b>' +
                         '<span>' + esc(String(e.name || '').slice(0, 14)) + '</span></div></div>';
                 } else {
-                    cols[ci] += '<div class="kqd-cd" data-i="' + i + '"><img data-i="' + i + '" alt="" loading="lazy" decoding="async">' +
+                    cols[ci] += '<div class="kqd-cd" data-i="' + i + '" data-nm="' + esc(String(e.name || '').slice(-24)) + '">' +
+                        '<img data-i="' + i + '" alt="" loading="lazy" decoding="async">' +
                         (isVid(e) ? '<i class="kqd-vt">\u25B6</i>' : '') + '</div>';
                 }
             }
@@ -2984,11 +2990,13 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                     this.style.background = '#1e222a';
                     this.alt = '';
                     this.onerror = null;
+                    var cd0 = this.parentNode;
+                    if (cd0 && cd0.classList) cd0.classList.add('fail');
                 };
                 if (lsGet(K_HD, '1') === '1' && st.sess && loadThumb) {
-                    loadThumb(imgs[i], st.sess, en, 'big');
+                    loadThumb(imgs[i], st.sess, en, 'medium');
                 } else {
-                    imgs[i].src = st.sess.thumbUrl(en, 'big');
+                    imgs[i].src = st.sess.thumbUrl(en, 'medium');
                 }
             }
         }
@@ -3042,9 +3050,15 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             pv.idx = i;
             var it = pv.list[i];
             var ov = document.getElementById('kqdOv');
-            ov.querySelector('img').src = st.sess.thumbUrl(it, 'big');
+            var im0 = ov.querySelector('img');
+            im0.src = st.sess.thumbUrl(it, 'medium');
             ov.style.display = 'flex';
             pushPlay();
+            try {
+                st.sess.downloadPath(it, it.name).then(function (u0) {
+                    if (pv.list[pv.idx] === it) im0.src = u0;
+                }).catch(function () { });
+            } catch (e) { }
             placeUI(pv.list.length);
             setCrumb(it.path, it.name);
         }
@@ -3061,7 +3075,11 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             else photoAt(pv.idx + d);
         }
 
-        function load(path, fid, name) {
+        function navTo(path, fid, name) {
+            try { history.pushState({ kqPath: path || '', kqFid: fid || 0, kqName: name || '' }, '', dirSelfUrl(path, fid, name)); } catch (e) { }
+            load(path, fid, name, true);
+        }
+        function load(path, fid, name, noHistory) {
             var gen = ++st.gen;
             st.path = path || ''; st.fid = fid || 0; st.name = name || '';
             st.sel = {};
@@ -3074,9 +3092,11 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                 if (gen !== st.gen) return;
                 st.items = items;
                 render(items);
-                try {
-                    history.replaceState(null, '', dirSelfUrl(st.path, st.fid, st.name));
-                } catch (e) { }
+                if (!noHistory) {
+                    try {
+                        history.replaceState({ kqPath: st.path || '', kqFid: st.fid || 0, kqName: st.name || '' }, '', dirSelfUrl(st.path, st.fid, st.name));
+                    } catch (e) { }
+                }
             }).catch(function (err) {
                 if (gen !== st.gen) return;
                 var why = '\u7F51\u7EDC\u6216\u6743\u9650\u95EE\u9898';
@@ -3306,8 +3326,11 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             }
             closePlay();
         }
-        window.addEventListener('popstate', function () {
-            if (pvPushed) { pvPushed = false; closePlay(); }
+        window.addEventListener('popstate', function (e) {
+            if (pvPushed) { pvPushed = false; closePlay(); return; }
+            var s2 = (e && e.state) || {};
+            if (typeof s2.kqPath === 'string') { load(s2.kqPath, s2.kqFid || 0, s2.kqName || '', true); return; }
+            load('', 0, '', true);
         });
 
         if (DM_TAG) DM_TAG.onclick = function () {
@@ -3421,7 +3444,7 @@ var K_DM_EP_T = 'kl_dm_ep_t';
         document.getElementById('kqdNew').onclick = function () { openUrl(location.href); };
         document.getElementById('kqdUp').onclick = function () {
             if (!st.path) return;
-            load(parentOf(st.path), 0, '');
+            navTo(parentOf(st.path), 0, '');
         };
         document.getElementById('kqdSelAll').onclick = function () {
             var medias = st.all.filter(function (e) { return !e.isDir; });
@@ -3459,7 +3482,7 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             var idx = parseInt(card.getAttribute('data-i'), 10);
             var it = st.all[idx];
             if (!it) return;
-            if (it.isDir) { load(it.path, it.fileId, it.name); return; }
+            if (it.isDir) { navTo(it.path, it.fileId, it.name); return; }
             if (isVid(it)) { openPlayer(it); return; }
             openPhoto(it);
         });
