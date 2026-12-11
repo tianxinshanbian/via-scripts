@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.8.2
+// @version      3.8.3
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -53,6 +53,8 @@
     var K_DM_API = 'kl_dm_api';
     var K_DM_TOK = 'kl_dm_tok';
     var K_DM_DEV = 'kl_dm_dev';
+var K_DM_EP = 'kl_dm_ep';
+var K_DM_EP_T = 'kl_dm_ep_t';
     var K_LOOP = 'kl_loop';
     var K_LOOSE = 'kl_include_loose';
 
@@ -3113,7 +3115,23 @@
         function dmWrite(k, a) { lsSet(k, JSON.stringify(a.slice(-800))); }
 
         /* ---------- 云同步 ---------- */
-        function dmApiBase() { return String(lsGet(K_DM_API, '') || 'https://gale-patents-figure-gilbert.trycloudflare.com').replace(/\/+$/, ''); }
+        var DM_EP_SRC = 'https://tianxinshanbian.github.io/via-scripts/danmu-endpoint.txt';
+        var DM_EP_DEF = 'https://gale-patents-figure-gilbert.trycloudflare.com';
+        function dmApiBase() {
+            var m = String(lsGet(K_DM_API, '') || '').trim();
+            if (m) return m.replace(/\/+$/, '');
+            return String(lsGet(K_DM_EP, '') || DM_EP_DEF).replace(/\/+$/, '');
+        }
+        function dmSyncEndpoint(force) {
+            try {
+                if (!force && (Date.now() - (+lsGet(K_DM_EP_T, '0') || 0)) < 600000) return;
+                fetch(DM_EP_SRC + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
+                    t = String(t || '').trim().split(/\s+/)[0] || '';
+                    if (/^https?:\/\//.test(t) && t !== lsGet(K_DM_EP, '')) lsSet(K_DM_EP, t);
+                    lsSet(K_DM_EP_T, String(Date.now()));
+                }).catch(function () { });
+            } catch (e) { }
+        }
         function dmTok() { return lsGet(K_DM_TOK, '') || 'kq2048'; }
         function dmDev() {
             var d = lsGet(K_DM_DEV, '');
@@ -3171,6 +3189,7 @@
         }
 
         function dmAttach(it) {
+            dmSyncEndpoint();
             dmCur = dmKeyOf(it);
             dmLast = 0;
             if (DM_BOX) DM_BOX.innerHTML = '';
