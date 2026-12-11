@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.0.0
+// @version      3.1.1
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.0.0';
+    var VERSION = '3.1.1';
 
     /* ============================================================
        一、存储
@@ -1916,11 +1916,17 @@
         });
     }
 
-    /* ---------- 设置密码 ---------- */
+    /* ---------- 密码层（设置 / 下载共用） ---------- */
     var SET_PWD = '0000';
     var SET_OK = false;
 
-    function askPwd(onOk) {
+    function askPwd(opts, onOk) {
+        if (typeof opts === 'function') { onOk = opts; opts = {}; }
+        opts = opts || {};
+        var want = opts.pwd || SET_PWD;
+        var title = opts.title || '密码';
+        var sub = opts.sub || '输入密码才能进设置';
+        var onBad = opts.onBad || null;
         if (document.getElementById('__kqPwd')) return;
         var ov = document.createElement('div');
         ov.id = '__kqPwd';
@@ -1930,32 +1936,69 @@
         card.style.cssText = 'width:100%;max-width:300px;background:#171a21;border-radius:16px;padding:18px 16px 14px;' +
             'color:#e9e6dd;box-shadow:0 12px 40px rgba(0,0,0,.5);font-family:' + FONT + ';';
         card.innerHTML =
-            '<div style="font-size:15px;font-weight:600;margin-bottom:4px">\u5BC6\u7801</div>' +
-            '<div style="font-size:12px;color:#8b8f9a;margin-bottom:12px">\u8F93\u5165\u5BC6\u7801\u624D\u80FD\u8FDB\u8BBE\u7F6E</div>' +
+            '<div style="font-size:15px;font-weight:600;margin-bottom:4px">' + title + '</div>' +
+            '<div style="font-size:12px;color:#8b8f9a;margin-bottom:12px">' + sub + '</div>' +
             '<input id="__kqPwdIn" type="password" inputmode="numeric" maxlength="8" ' +
             'style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2b303b;' +
             'background:#1b1f27;color:#fff;font-size:17px;letter-spacing:5px;text-align:center;outline:none">' +
+            '<div id="__kqPwdTip" style="min-height:16px;margin-top:8px;font-size:12px;color:#e0644f;' +
+            'text-align:center;line-height:16px"></div>' +
             '<div style="display:flex;gap:8px;margin-top:12px">' +
-            '<button id="__kqPwdNo" style="flex:1;padding:11px;border-radius:10px;border:none;background:#232833;color:#cdd2dc;font-size:14px">\u53D6\u6D88</button>' +
-            '<button id="__kqPwdOk" style="flex:1;padding:11px;border-radius:10px;border:none;background:#c9a227;color:#191307;font-size:14px;font-weight:600">\u786E\u5B9A</button>' +
+            '<button id="__kqPwdNo" style="flex:1;padding:11px;border-radius:10px;border:none;background:#232833;color:#cdd2dc;font-size:14px">取消</button>' +
+            '<button id="__kqPwdOk" style="flex:1;padding:11px;border-radius:10px;border:none;background:#c9a227;color:#191307;font-size:14px;font-weight:600">确定</button>' +
             '</div>';
         ov.appendChild(card);
-        document.body.appendChild(ov);
+        (document.getElementById('__kqDir') || document.body).appendChild(ov);
 
         var inp = document.getElementById('__kqPwdIn');
+        var tip = document.getElementById('__kqPwdTip');
         setTimeout(function () { try { inp.focus(); } catch (e) { } }, 80);
 
         function close() { if (ov.parentNode) ov.parentNode.removeChild(ov); }
         function submit() {
             var v = (inp.value || '').trim();
-            if (v === SET_PWD) { close(); SET_OK = true; onOk(); return; }
+            if (v === want) { close(); if (onOk) onOk(); return; }
             inp.value = '';
-            try { showToast('\u5BC6\u7801\u4E0D\u5BF9'); } catch (e) { }
+            var line = '';
+            if (onBad) { try { line = onBad() || ''; } catch (e) { } }
+            if (!line) line = '密码不对';
+            try { if (tip) tip.textContent = line; } catch (e) { }
+            try { showToast(line); } catch (e) { }
         }
         document.getElementById('__kqPwdOk').onclick = submit;
         document.getElementById('__kqPwdNo').onclick = close;
         inp.onkeydown = function (e) { if (e.keyCode === 13) submit(); };
         ov.onclick = function (e) { if (e.target === ov) close(); };
+    }
+
+    /* ---------- 下载锁 ---------- */
+    var DL_PWD = '2048';
+    var DL_OK = false;
+    var DL_TAUNT = [
+        '密码不对，但你的自信是对的。',
+        '门没开，锁倒是挺高兴。',
+        '2048 在等你，不是让你乱按。',
+        '再来一次，反正也没人看见。',
+        '手滑也是一种天赋。',
+        '差一点，差得有点远。',
+        '提示：比 1024 大一倍。',
+        '这串数字挺有创意，可惜不是密码。',
+        '别急，慢慢想，反正跑不掉。',
+        '锁已上膛，请重新装填。'
+    ];
+
+    function tauntLine() {
+        return DL_TAUNT[(Math.random() * DL_TAUNT.length) | 0];
+    }
+
+    function withDl(go) {
+        if (DL_OK) { go(); return; }
+        askPwd({
+            pwd: DL_PWD,
+            title: '下载密码',
+            sub: '输入密码才能下载',
+            onBad: function () { return tauntLine(); }
+        }, function () { DL_OK = true; go(); });
     }
 
     /* ---------- 设置 ---------- */
@@ -2065,7 +2108,7 @@
                 renderSettings();
             };
             if (SET_OK) { enter(); return; }
-            askPwd(enter);
+            askPwd({ pwd: SET_PWD }, function () { SET_OK = true; enter(); });
         };
 
         function upTo(el, sel) {
@@ -2467,7 +2510,7 @@
         try {
             var st = document.createElement('style');
             st.textContent = 'html,body{background:#000 !important;margin:0 !important;overflow:hidden !important;}' +
-                'body > *:not(#__kqEmbed){display:none !important;}';
+                'body > *:not(#__kqEmbed):not(#__kqPwd){display:none !important;}';
             (document.head || document.documentElement).appendChild(st);
             var kids = document.body.children;
             for (var i = kids.length - 1; i >= 0; i--) {
@@ -2685,7 +2728,7 @@
         var style = document.createElement('style');
         style.textContent =
             'html,body{background:#0f1013 !important;margin:0 !important;overflow:hidden !important;}' +
-            'body > *:not(#__kqDir){display:none !important;}' +
+            'body > *:not(#__kqDir):not(#__kqPwd){display:none !important;}' +
             '#__kqDir{position:fixed;inset:0;z-index:2147483600;background:#0f1013;display:flex;flex-direction:column;' +
             'font:14px/1.4 -apple-system,"PingFang SC","Noto Sans SC",sans-serif;color:#e8e9ee;}' +
             '#__kqDir .kqd-hd{display:flex;align-items:center;gap:7px;padding:9px 11px;background:#16181d;flex:0 0 auto;}' +
@@ -2933,13 +2976,16 @@
         }
 
         function dlMany(list) {
-            var i = 0;
-            function next() {
-                if (i >= list.length) return;
-                var it = list[i++];
-                dlOne(it).catch(function () { }).then(function () { setTimeout(next, 420); });
-            }
-            next();
+            if (!list || !list.length) return;
+            withDl(function () {
+                var i = 0;
+                function next() {
+                    if (i >= list.length) return;
+                    var it = list[i++];
+                    dlOne(it).catch(function () { }).then(function () { setTimeout(next, 420); });
+                }
+                next();
+            });
         }
 
         document.getElementById('kqdVidClose').onclick = function () {
