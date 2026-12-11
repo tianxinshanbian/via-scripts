@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.2.1
+// @version      3.2.3
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.2.1';
+    var VERSION = '3.2.3';
 
     /* ============================================================
        一、存储
@@ -1327,7 +1327,7 @@
             d.style.cssText = 'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:2147483640;' +
                 'background:rgba(20,22,28,.95);color:#f2efe6;padding:10px 16px;border-radius:10px;font:13px/1.4 ' + FONT + ';' +
                 'max-width:78vw;text-align:center;box-shadow:0 6px 22px rgba(0,0,0,.45);';
-            document.body.appendChild(d);
+            (document.getElementById('__kqDir') || document.body).appendChild(d);
             setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 2100);
         } catch (e) { }
     }
@@ -1971,16 +1971,18 @@
     var DL_PWD = '2048';
     var DL_OK = false;
     var DL_TAUNT = [
-        '密码不对，但你的自信是对的。',
-        '门没开，锁倒是挺高兴。',
-        '2048 在等你，不是让你乱按。',
-        '再来一次，反正也没人看见。',
-        '手滑也是一种天赋。',
-        '差一点，差得有点远。',
-        '提示：比 1024 大一倍。',
-        '这串数字挺有创意，可惜不是密码。',
-        '别急，慢慢想，反正跑不掉。',
-        '锁已上膛，请重新装填。'
+        '不充值，怎么变强？',
+        '人不美，想得倒挺美。',
+        '想白拿？先过我这关。',
+        '白嫖有风险，输密码需谨慎。',
+        '密码都记不住，还想变强？',
+        '梦里啥都有，就是没这个密码。',
+        '手速挺快，可惜密码不认手速。',
+        '白嫖也是要门槛的，朋友。',
+        '心比天高，手比纸糊。',
+        '这波操作，充值都救不了你。',
+        '想得美可以，密码得对。',
+        '免费的东西，往往最贵——比如再来一次。'
     ];
 
     function tauntLine() {
