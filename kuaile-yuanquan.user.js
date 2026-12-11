@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      2.7.0
+// @version      2.8.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -10,6 +10,9 @@
 // @match        https://*.5ddd.com/*
 // @include      *
 // @grant        GM_xmlhttpRequest
+// @grant        GM_openInTab
+// @include      https://5ddd.com/*
+// @include      https://*.5ddd.com/*
 // @connect      *
 // ==/UserScript==
 
@@ -34,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '2.7.0';
+    var VERSION = '2.8.0';
 
     /* ============================================================
        一、存储
@@ -181,7 +184,16 @@
 
     function gm(method, url, headers, data, timeout) {
         return new Promise(function (resolve, reject) {
-            if (!hasGM()) { reject(new Error('no_gm')); return; }
+            if (!hasGM()) {
+                sameJson(method, url, headers, data, timeout).then(function (r) {
+                    resolve(r);
+                }, function () {
+                    var err = new Error('no_gm');
+                    err.needSameOrigin = true;
+                    reject(err);
+                });
+                return;
+            }
             var done = false;
             function fin(ok, v) { if (done) return; done = true; ok ? resolve(v) : reject(v); }
             try {
@@ -1474,16 +1486,16 @@
     }
 
     function openUrl(url) {
+        // 1. 有 GM_openInTab 就用它开新标签
         try {
-            var a = document.createElement('a');
-            a.href = url;
-            a.rel = 'noopener';
-            a.target = '_blank';
-            a.style.display = 'none';
-            document.body.appendChild(a);
-            a.click();
-            setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); }, 1500);
+            if (typeof GM_openInTab === 'function') { GM_openInTab(url, { active: true }); return; }
         } catch (e) { }
+        // 2. 试着新开窗口，拿不到就直接在当前页跳转（Via/WebView 一定可用）
+        try {
+            var w = window.open(url, '_blank');
+            if (w && !w.closed) return;
+        } catch (e) { }
+        try { location.href = url; } catch (e) { }
     }
 
     /** 真正落盘：先把字节取回来，再交给 a[download]，这样才不依赖 Cookie */
@@ -1973,7 +1985,7 @@
         sheet.id = '__kqSheet';
         sheet.innerHTML =
             '<div id="__kqGrip"></div>' +
-            '<div id="__kqHead"><div id="__kqTitle">快乐源泉</div>' +
+            '<div id="__kqHead"><div id="__kqTitle">快乐源泉 <span style="font-size:10px;color:#8b8f9a;font-weight:400">v' + VERSION + '</span></div>' +
             '<div id="__kqMeta"></div>' +
             '<button class="kq-hb" id="__kqSetBtn">\u2699</button>' +
             '<button class="kq-hb" id="__kqClose">\u2715</button></div>' +
@@ -2532,6 +2544,66 @@
             '&kqn=' + encodeURIComponent(name || '');
     }
 
+
+    /* ============================================================
+       诊断页：?kqdiag=1 —— 手机上用它看脚本到底卡在哪一步
+    ============================================================ */
+    function enterDiag() {
+        var q;
+        try { q = new URLSearchParams(location.search); } catch (e) { return false; }
+        if (q.get('kqdiag') !== '1') return false;
+
+        var box = document.createElement('div');
+        box.id = '__kqDiag';
+        box.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:#0f1013;color:#e8e9ee;' +
+            'font:13px/1.6 -apple-system,"PingFang SC",sans-serif;padding:14px;overflow:auto;';
+        var ua = String(navigator.userAgent || '');
+        var lines = [
+            '版本：v' + VERSION,
+            '页面：' + location.href,
+            '域名：' + location.host,
+            'GM_xmlhttpRequest：' + (typeof GM_xmlhttpRequest),
+            'GM_openInTab：' + (typeof GM_openInTab),
+            'fetch：' + (typeof fetch),
+            'IntersectionObserver：' + (typeof IntersectionObserver),
+            'localStorage：' + (function () { try { localStorage.setItem('__kqt', '1'); localStorage.removeItem('__kqt'); return 'ok'; } catch (e) { return 'blocked'; } })(),
+            'UA：' + ua.slice(0, 120)
+        ];
+        var html = '<div style="font-size:15px;font-weight:600;margin-bottom:10px">\u5FEB\u4E50\u6E90\u6CC9 \u8BCA\u65AD</div>';
+        lines.forEach(function (t) {
+            html += '<div style="padding:4px 0;border-bottom:1px solid #1e222a;word-break:break-all">' + esc(t) + '</div>';
+        });
+        html += '<div style="margin-top:14px"><button id="kqDg1" class="kq-dgbtn">\u6D4B\u8BD5\u8BFB\u6E05\u5355</button></div>' +
+            '<pre id="kqDgOut" style="margin-top:10px;padding:10px;background:#15181e;border-radius:8px;' +
+            'font-size:11.5px;line-height:1.6;white-space:pre-wrap;word-break:break-all;color:#9fd3a0">(\u70B9\u4E0A\u9762\u6309\u94AE)</pre>' +
+            '<style>.kq-dgbtn{padding:9px 16px;border-radius:14px;border:none;background:#3a6df0;color:#fff;font-size:13px}</style>';
+        box.innerHTML = html;
+        document.body.appendChild(box);
+
+        document.getElementById('kqDg1').onclick = function () {
+            var out = document.getElementById('kqDgOut');
+            out.textContent = '\u8BFB\u53D6\u4E2D\u2026';
+            var list = srcList();
+            if (!list.length) { out.textContent = '\u6E05\u5355\u4E3A\u7A7A'; return; }
+            var url = list[0].url;
+            out.textContent = '\u6E05\u5355\uFF1A' + url + '\n\u8BF7\u6C42\u4E2D\u2026';
+            openShare(url, list[0].pwd).then(function (sess) {
+                return sess.list('', 0).then(function (items) {
+                    out.textContent = '\u2713 \u6210\u529F\n\u5206\u4EAB\uFF1A' + (sess.shareName || sess.sid) +
+                        '\n\u6587\u4EF6\u6570\uFF1A' + items.length +
+                        '\n\u524D 5 \u9879\uFF1A\n' + items.slice(0, 5).map(function (i) {
+                            return (i.isDir ? '[\u76EE\u5F55] ' : '[文件] ') + i.name;
+                        }).join('\n');
+                });
+            }).catch(function (err) {
+                out.textContent = '\u2717 \u5931\u8D25\n' + (err && (err.message || err)) +
+                    '\n\n\u5982\u679C\u62A5 CORS/fetch \u7C7B\u9519\u8BEF\uFF0C\u8BF4\u660E\u8DE8\u7AD9\u8BF7\u6C42\u88AB\u680F\uFF0C' +
+                    '\u9700\u8981\u5728\u5BD2/5ddd \u57DF\u5185\u6253\u5F00\u624D\u80FD\u8BFB\u3002';
+            });
+        };
+        return true;
+    }
+
     function enterDir() {
         var q;
         try { q = new URLSearchParams(location.search); } catch (e) { return false; }
@@ -2560,6 +2632,7 @@
             '#__kqDir .kqd-btn.pri{background:#3a6df0;}' +
             '#__kqDir .kqd-grid{flex:1;min-height:0;overflow:auto;display:grid;' +
             'grid-template-columns:repeat(3,1fr);gap:3px;padding:3px;align-content:start;}' +
+            '#__kqDir #kqdNav{position:fixed;right:9px;top:9px;z-index:16;display:none;gap:6px;}' +
             '#__kqDir #kqdPos{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:16;display:none;' +
             'padding:4px 11px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;}' +
             '#__kqDir .kqd-row{display:flex;align-items:center;gap:8px;padding:12px 10px;margin-bottom:6px;' +
@@ -2609,6 +2682,10 @@
             '<video id="kqdVideo" controls playsinline webkit-playsinline x5-playsinline preload="auto"></video>' +
             '<button class="kqd-btn" id="kqdVidClose">\u5173\u95ED</button>' +
             '<div id="kqdPos"></div>' +
+            '<div id="kqdNav">' +
+            '<button class="kqd-btn" id="kqdPrev">上个</button>' +
+            '<button class="kqd-btn" id="kqdNext">下个</button>' +
+            '</div>' +
             '<div id="kqdOv"><img alt=""></div>';
         document.body.appendChild(root);
 
@@ -2631,6 +2708,8 @@
         function placeUI(n) {
             var pp = document.getElementById('kqdPos');
             if (pp) { pp.textContent = (pv.idx + 1) + ' / ' + n; pp.style.display = 'block'; }
+            var nav = document.getElementById('kqdNav');
+            if (nav) nav.style.display = 'flex';
         }
 
         function render(items) {
@@ -2658,7 +2737,13 @@
             for (i = 0; i < imgs.length; i++) {
                 var idx = parseInt(imgs[i].getAttribute('data-i'), 10);
                 var en = st.all[idx];
-                if (en) imgs[i].src = st.sess.thumbUrl(en, 'medium');
+                if (!en) continue;
+                imgs[i].onerror = function () {
+                    this.style.background = '#1e222a';
+                    this.alt = '';
+                    this.onerror = null;
+                };
+                imgs[i].src = st.sess.thumbUrl(en, 'medium');
             }
         }
 
@@ -2676,8 +2761,14 @@
             setCrumb(it.path, it.name);
             st.sess.downloadPath(it, it.name).then(function (u) {
                 v.src = u;
+                v.onerror = function () {
+                    alert('\u89C6\u9891\u65E0\u6CD5\u64AD\u653E\uFF08\u53EF\u80FD\u9700\u8981\u5728\u5206\u4EAB\u57DF\u5185\u6253\u5F00\uFF09\n' + u);
+                };
                 try { v.play(); } catch (e) { }
-            }).catch(function () { placeUI(pv.list.length); });
+            }).catch(function (e) {
+                alert('\u53D6\u4E0D\u5230\u64AD\u653E\u5730\u5740\uFF1A' + ((e && (e.message || e)) || 'unknown'));
+                placeUI(pv.list.length);
+            });
             var nx = pv.list[i + 1];
             if (nx) { try { var pr = new Image(); pr.src = st.sess.thumbUrl(nx, 'medium'); } catch (e) { } }
         }
@@ -2733,9 +2824,14 @@
                 } catch (e) { }
             }).catch(function (err) {
                 if (gen !== st.gen) return;
-                grid.innerHTML = '<div class="kqd-tip">\u6253\u4E0D\u5F00\uFF1A' +
-                    (err && err.needPwd ? '\u8FD9\u4E2A\u5206\u4EAB\u9700\u8981\u5BC6\u7801' : '\u7F51\u7EDC\u6216\u6743\u9650\u95EE\u9898') +
-                    '</div>';
+                var why = '\u7F51\u7EDC\u6216\u6743\u9650\u95EE\u9898';
+                if (err && err.needPwd) why = '\u8FD9\u4E2A\u5206\u4EAB\u9700\u8981\u5BC6\u7801';
+                else if (err && err.needSameOrigin) why = '\u8BF7\u5728 5ddd \u5206\u4EAB\u9875\u91CC\u6253\u5F00';
+                else if (err && (err.message || err)) why = String(err.message || err);
+                grid.innerHTML = '<div class="kqd-tip">\u6253\u4E0D\u5F00\uFF1A' + esc(why) +
+                    '<br><button class="kqd-btn" id="kqdRetry" style="margin-top:12px;padding:7px 18px">\u91CD\u8BD5</button></div>';
+                var rb = document.getElementById('kqdRetry');
+                if (rb) rb.onclick = function () { load(st.path, st.fid, st.name); };
             });
         }
 
@@ -2789,12 +2885,18 @@
             this.style.display = 'none';
             var pp = document.getElementById('kqdPos');
             if (pp) pp.style.display = 'none';
+            var nav = document.getElementById('kqdNav');
+            if (nav) nav.style.display = 'none';
         };
         document.getElementById('kqdOv').onclick = function () {
             this.style.display = 'none';
             var pp = document.getElementById('kqdPos');
             if (pp) pp.style.display = 'none';
+            var nav = document.getElementById('kqdNav');
+            if (nav) nav.style.display = 'none';
         };
+        document.getElementById('kqdPrev').onclick = function () { step(-1); };
+        document.getElementById('kqdNext').onclick = function () { step(1); };
         document.getElementById('kqdNew').onclick = function () { openUrl(location.href); };
         document.getElementById('kqdUp').onclick = function () {
             if (!st.path) return;
@@ -2843,7 +2945,7 @@
 
         /* 上下滑切换上一个/下一个 */
         (function bindSwipe() {
-            var host = document.getElementById('__kqDir');
+            var host = document;
             var sy = 0, sy2 = 0, active = false;
             function begin(y) { sy = y; sy2 = y; active = true; }
             function end(y) {
@@ -2853,28 +2955,33 @@
                 var showing = document.getElementById('kqdVideo').style.display === 'block' ||
                     document.getElementById('kqdOv').style.display === 'flex';
                 if (!showing) return;
-                if (dy < -70) step(1);
-                else if (dy > 70) step(-1);
+                if (dy < -55) step(1);
+                else if (dy > 55) step(-1);
+            }
+            function isOpen() {
+                var v = document.getElementById('kqdVideo');
+                var o = document.getElementById('kqdOv');
+                return (v && v.style.display === 'block') || (o && o.style.display === 'flex');
             }
             host.addEventListener('touchstart', function (e) {
-                if (!e.touches || !e.touches.length) return;
+                if (!isOpen() || !e.touches || !e.touches.length) return;
                 begin(e.touches[0].clientY);
-            }, { passive: true });
+            }, { passive: true, capture: true });
             host.addEventListener('touchmove', function (e) {
-                if (e.touches && e.touches.length) sy2 = e.touches[0].clientY;
-            }, { passive: true });
+                if (!active || !e.touches || !e.touches.length) return;
+                sy2 = e.touches[0].clientY;
+            }, { passive: true, capture: true });
             host.addEventListener('touchend', function (e) {
+                if (!active) return;
                 var y = sy2;
                 if (e.changedTouches && e.changedTouches.length) y = e.changedTouches[0].clientY;
                 end(y);
-            }, { passive: true });
+            }, { passive: true, capture: true });
             host.addEventListener('wheel', function (e) {
-                var showing = document.getElementById('kqdVideo').style.display === 'block' ||
-                    document.getElementById('kqdOv').style.display === 'flex';
-                if (!showing) return;
+                if (!isOpen()) return;
                 if (Math.abs(e.deltaY) < 24) return;
                 step(e.deltaY > 0 ? 1 : -1);
-            }, { passive: true });
+            }, { passive: true, capture: true });
         })();
 
         load(st.path, st.fid, st.name);
@@ -2907,6 +3014,7 @@
     }
 
     function boot() {
+        if (enterDiag()) return;
         if (enterDir()) return;
         try { if (enterEmbed()) return; } catch (e) { }
         try { mount(); } catch (e) { }
