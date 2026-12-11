@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.9.0
+// @version      3.9.1
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.9.0'
+    var VERSION = '3.9.1'
 
     /* ============================================================
        一、存储
@@ -859,7 +859,8 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                             dateTime: it.dateTime,
                             width: it.width,
                             height: it.height,
-                            fileSize: it.fileSize
+                            fileSize: it.fileSize,
+                            noThumb: it.thumbnailStatus !== 1
                         });
                     }
                     offset += list.length;
@@ -3259,6 +3260,17 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                 return sess.list(path || '', fid || 0);
             }).then(function (items) {
                 if (gen !== st.gen) return;
+                if (st.isAlbum && items.length) {
+                    var okN = 0;
+                    for (var q = 0; q < items.length; q++) if (!items[q].noThumb) okN++;
+                    if (!okN) {
+                        st.items = items;
+                        grid.innerHTML = '<div class="kqd-tip">\u8FD9\u4E2A\u76F8\u518C\u7684 ' + items.length +
+                            ' \u5F20\u7167\u7247\u5728 NAS \u4E0A\u5DF2\u4E0D\u53EF\u8BFB' +
+                            '<br>\uFF08\u539F\u6587\u4EF6\u6216\u7F29\u7565\u56FE\u7F3A\u5931\uFF0C\u9700\u5728\u98DE\u725B\u76F8\u518C\u91CC\u91CD\u5EFA\uFF09</div>';
+                        return;
+                    }
+                }
                 st.items = items;
                 render(items);
                 if (!noHistory) {
