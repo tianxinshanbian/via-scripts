@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      2.9.0
+// @version      3.0.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '2.9.0';
+    var VERSION = '3.0.0';
 
     /* ============================================================
        一、存储
@@ -1916,6 +1916,48 @@
         });
     }
 
+    /* ---------- 设置密码 ---------- */
+    var SET_PWD = '0000';
+    var SET_OK = false;
+
+    function askPwd(onOk) {
+        if (document.getElementById('__kqPwd')) return;
+        var ov = document.createElement('div');
+        ov.id = '__kqPwd';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:2147483550;background:rgba(0,0,0,.6);' +
+            'display:flex;align-items:center;justify-content:center;padding:24px;';
+        var card = document.createElement('div');
+        card.style.cssText = 'width:100%;max-width:300px;background:#171a21;border-radius:16px;padding:18px 16px 14px;' +
+            'color:#e9e6dd;box-shadow:0 12px 40px rgba(0,0,0,.5);font-family:' + FONT + ';';
+        card.innerHTML =
+            '<div style="font-size:15px;font-weight:600;margin-bottom:4px">\u5BC6\u7801</div>' +
+            '<div style="font-size:12px;color:#8b8f9a;margin-bottom:12px">\u8F93\u5165\u5BC6\u7801\u624D\u80FD\u8FDB\u8BBE\u7F6E</div>' +
+            '<input id="__kqPwdIn" type="password" inputmode="numeric" maxlength="8" ' +
+            'style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2b303b;' +
+            'background:#1b1f27;color:#fff;font-size:17px;letter-spacing:5px;text-align:center;outline:none">' +
+            '<div style="display:flex;gap:8px;margin-top:12px">' +
+            '<button id="__kqPwdNo" style="flex:1;padding:11px;border-radius:10px;border:none;background:#232833;color:#cdd2dc;font-size:14px">\u53D6\u6D88</button>' +
+            '<button id="__kqPwdOk" style="flex:1;padding:11px;border-radius:10px;border:none;background:#c9a227;color:#191307;font-size:14px;font-weight:600">\u786E\u5B9A</button>' +
+            '</div>';
+        ov.appendChild(card);
+        document.body.appendChild(ov);
+
+        var inp = document.getElementById('__kqPwdIn');
+        setTimeout(function () { try { inp.focus(); } catch (e) { } }, 80);
+
+        function close() { if (ov.parentNode) ov.parentNode.removeChild(ov); }
+        function submit() {
+            var v = (inp.value || '').trim();
+            if (v === SET_PWD) { close(); SET_OK = true; onOk(); return; }
+            inp.value = '';
+            try { showToast('\u5BC6\u7801\u4E0D\u5BF9'); } catch (e) { }
+        }
+        document.getElementById('__kqPwdOk').onclick = submit;
+        document.getElementById('__kqPwdNo').onclick = close;
+        inp.onkeydown = function (e) { if (e.keyCode === 13) submit(); };
+        ov.onclick = function (e) { if (e.target === ov) close(); };
+    }
+
     /* ---------- 设置 ---------- */
     function renderSettings() {
         var body = document.getElementById('__kqBody');
@@ -1935,16 +1977,6 @@
         }
 
         body.innerHTML =
-            '<div class="kq-row"><div class="kq-lab">TXT 清单分享地址（自动读取里面的分享链接）</div>' +
-            '<input class="kq-in" id="kqSrcIn" value="' + esc(lsGet(K_SRC, DEFAULT_SRC)) + '">' +
-            '<button class="kq-btn" id="kqSrcSave">保存并重新同步</button>' +
-            '<div class="kq-note">清单里的 .txt 会被逐个读出，按「名称|链接」或纯链接解析，密码按就近规则配对。密码不会保存。</div></div>' +
-
-            '<div class="kq-row"><div class="kq-lab">追加单个分享</div>' +
-            '<input class="kq-in" id="kqAddIn" placeholder="https://5ddd.com/xxx/s/xxxx">' +
-            '<button class="kq-btn" id="kqAddSave">添加</button>' +
-            '<div style="margin-top:10px">' + mHtml + '</div></div>' +
-
             '<div class="kq-row"><div class="kq-lab">显示</div>' +
             '<div style="display:flex;align-items:center;gap:10px;padding:10px 11px;background:#1b1f27;border-radius:10px">' +
             '<span style="flex:1;font-size:13px">卡片显示文件名</span>' +
@@ -1961,24 +1993,6 @@
 
             '<div class="kq-note" style="text-align:center;color:#5f646e">快乐源泉 ' + VERSION + '</div>';
 
-        body.querySelector('#kqSrcSave').onclick = function () {
-            var v = (body.querySelector('#kqSrcIn').value || '').trim();
-            if (!v) { showToast('地址不能为空'); return; }
-            lsSet(K_SRC, v);
-            showToast('已保存，重新同步中');
-            resync();
-        };
-        body.querySelector('#kqAddSave').onclick = function () {
-            var v = (body.querySelector('#kqAddIn').value || '').trim();
-            if (!/\/s\/[0-9A-Za-z]+/.test(v)) { showToast('不是飞牛分享链接'); return; }
-            var arr = [];
-            try { arr = JSON.parse(lsGet(K_MANUAL, '[]')) || []; } catch (e) { arr = []; }
-            for (var i = 0; i < arr.length; i++) if (arr[i].url === v) { showToast('已经加过了'); return; }
-            arr.push({ url: v, name: '' });
-            lsSet(K_MANUAL, JSON.stringify(arr));
-            showToast('已添加，重新同步中');
-            resync();
-        };
         var delBtns = body.querySelectorAll('[data-del]');
         for (var i = 0; i < delBtns.length; i++) {
             delBtns[i].onclick = function () {
@@ -2044,10 +2058,14 @@
                 body.removeAttribute('data-mode');
                 body.innerHTML = '<div id="__kqGrid"></div>';
                 renderGrid();
-            } else {
+                return;
+            }
+            var enter = function () {
                 body.setAttribute('data-mode', 'set');
                 renderSettings();
-            }
+            };
+            if (SET_OK) { enter(); return; }
+            askPwd(enter);
         };
 
         function upTo(el, sel) {
@@ -2675,8 +2693,8 @@
             '#__kqDir .kqd-btn{padding:6px 12px;border-radius:14px;background:#23262d;color:#e8e9ee;font-size:12.5px;' +
             'border:none;flex:0 0 auto;font-family:inherit;}' +
             '#__kqDir .kqd-btn.pri{background:#3a6df0;}' +
-            '#__kqDir .kqd-grid{flex:1;min-height:0;overflow:auto;display:grid;' +
-            'grid-template-columns:repeat(3,1fr);gap:3px;padding:3px;align-content:start;}' +
+            '#__kqDir .kqd-grid{flex:1;min-height:0;overflow:auto;display:flex;flex-wrap:wrap;' +
+            'gap:3px;padding:3px;align-content:flex-start;align-items:flex-start;}' +
             '#__kqDir #kqdNav{position:fixed;right:9px;top:9px;z-index:16;display:none;gap:6px;}' +
             '#__kqDir #kqdPos{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:16;display:none;' +
             'padding:4px 11px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;}' +
@@ -2686,16 +2704,17 @@
             '#__kqDir .kqd-ri{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
             '#__kqDir .kqd-rs{flex:none;color:#8b8f9a;font-size:11px;}' +
             '#__kqDir .kqd-rg{flex:none;color:#3a6df0;font-size:13px;}' +
-            '#__kqDir .kqd-cd{position:relative;padding-top:75%;background:#1b1e24;border-radius:4px;overflow:hidden;}' +
+            '#__kqDir .kqd-cd{position:relative;flex:0 0 auto;width:calc((100% - 6px) / 3);background:#1b1e24;' +
+            'border-radius:4px;overflow:hidden;}' +
+            '#__kqDir .kqd-cd.dc{aspect-ratio:1 / 1;padding-top:0;}' +
             '#__kqDir .kqd-cd.sel{outline:2px solid #3a6df0;outline-offset:-2px;}' +
-            '#__kqDir .kqd-cd img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}' +
+            '#__kqDir .kqd-cd img{display:block;width:100%;height:auto;background:#1b1e24;}' +
             '#__kqDir .kqd-fd{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;' +
             'justify-content:center;gap:5px;font-size:12px;color:#cfd3dc;padding:6px;text-align:center;word-break:break-all;}' +
             '#__kqDir .kqd-fd b{font-size:25px;line-height:1;}' +
-            '#__kqDir .kqd-bd{position:absolute;left:0;right:0;bottom:0;padding:3px 5px;' +
-            'background:linear-gradient(transparent,rgba(0,0,0,.78));font-size:11px;color:#dfe3ea;' +
+            '#__kqDir .kqd-bd{padding:3px 5px;background:#15181e;font-size:11px;color:#b9bfca;' +
             'display:flex;justify-content:space-between;}' +
-            '#__kqDir .kqd-tip{padding:44px 20px;text-align:center;color:#8d929c;font-size:13px;grid-column:1/-1;}' +
+            '#__kqDir .kqd-tip{width:100%;padding:44px 20px;text-align:center;color:#8d929c;font-size:13px;}' +
             '#__kqDir .kqd-ck{position:absolute;right:4px;top:4px;width:19px;height:19px;border-radius:50%;' +
             'border:1.5px solid rgba(255,255,255,.72);background:rgba(0,0,0,.28);}' +
             '#__kqDir .kqd-cd.sel .kqd-ck{background:#3a6df0;border-color:#3a6df0;}' +
@@ -2769,10 +2788,10 @@
             for (i = 0; i < st.all.length; i++) {
                 e = st.all[i];
                 if (e.isDir) {
-                    html += '<div class="kqd-cd" data-i="' + i + '"><div class="kqd-fd"><b>\uD83D\uDCC1</b>' +
+                    html += '<div class="kqd-cd dc" data-i="' + i + '"><div class="kqd-fd"><b>\uD83D\uDCC1</b>' +
                         '<span>' + esc(String(e.name || '').slice(0, 14)) + '</span></div></div>';
                 } else {
-                    html += '<div class="kqd-cd" data-i="' + i + '"><img data-i="' + i + '" alt="" loading="lazy">' +
+                    html += '<div class="kqd-cd" data-i="' + i + '"><img data-i="' + i + '" alt="" decoding="async">' +
                         '<div class="kqd-bd"><span>' + bytesOf(e.size) + '</span>' +
                         (isVid(e) ? '<span>\u25B6</span>' : '') + '</div></div>';
                 }
