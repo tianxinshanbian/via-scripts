@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.5.2
+// @version      3.6.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.4.0'
+    var VERSION = '3.6.0'
 
     /* ============================================================
        一、存储
@@ -50,6 +50,9 @@
     var K_DM = 'kl_dm|';
     var K_DM_ON = 'kl_dm_on';
     var K_GUIDE = 'kl_guide_v35';
+    var K_DM_API = 'kl_dm_api';
+    var K_DM_TOK = 'kl_dm_tok';
+    var K_DM_DEV = 'kl_dm_dev';
     var K_LOOSE = 'kl_include_loose';
 
     var DEFAULT_SRC = 'https://5ddd.com/xiaoying113/s/f2768912fcbf4b32be';
@@ -2829,7 +2832,18 @@
             '#__kqDir .kqd-gc b{display:block;font-size:15.5px;margin-bottom:10px;color:#fff;}' +
             '#__kqDir .kqd-gc p{margin:0 0 6px;}' +
             '#__kqDir .kqd-gc em{color:#7aa2ff;font-style:normal;}' +
-            '#__kqDir .kqd-gc .kqd-btn{margin-top:14px;width:100%;padding:9px 0;text-align:center;}';
+            '#__kqDir .kqd-gc .kqd-btn{margin-top:14px;width:100%;padding:9px 0;text-align:center;}' +
+            '#__kqDir #kqdCloud{position:fixed;inset:0;z-index:41;background:rgba(0,0,0,.74);display:none;' +
+            'align-items:center;justify-content:center;padding:22px;}' +
+            '#__kqDir .kqc-box{background:#1b1e24;border-radius:14px;padding:18px 16px;max-width:340px;width:100%;' +
+            'color:#c9cfda;font-size:13.5px;}' +
+            '#__kqDir .kqc-box b{display:block;margin-bottom:12px;color:#fff;font-size:15px;}' +
+            '#__kqDir .kqc-box input{display:block;width:100%;box-sizing:border-box;height:34px;margin-bottom:9px;' +
+            'border-radius:9px;border:1px solid #34383f;background:#0f1115;color:#eef;font-size:13px;' +
+            'padding:0 11px;font-family:inherit;outline:none;}' +
+            '#__kqDir .kqc-row{display:flex;gap:8px;margin-top:6px;}' +
+            '#__kqDir .kqc-row .kqd-btn{flex:1;text-align:center;padding:8px 0;}' +
+            '#__kqDir #kqcMsg{margin-top:10px;font-size:12.5px;color:#8b93a3;line-height:1.5;word-break:break-all;}';
         (document.head || document.documentElement).appendChild(style);
 
         var root = document.createElement('div');
@@ -2857,6 +2871,7 @@
             '<div id="kqdMenu">' +
             '<button class="kqd-mi" id="kqdDmToggle">弹幕：开</button>' +
             '<button class="kqd-mi" id="kqdHelp">使用说明</button>' +
+            '<button class="kqd-mi" id="kqdCloudBtn">云同步</button>' +
             '</div>' +
             '<div id="kqdGuide"><div class="kqd-gc">' +
             '<b>怎么看 / 怎么用</b>' +
@@ -2866,6 +2881,17 @@
             '<p>4. 返回键<em>先回到缩略图列表</em>，再按一次才退出页面</p>' +
             '<p>5. 弹幕只存在这台设备上，别人看不到</p>' +
             '<button class="kqd-btn pri" id="kqdGuideOk">知道了</button>' +
+            '</div></div>' +
+            '<div id="kqdCloud"><div class="kqc-box">' +
+            '<b>弹幕云同步</b>' +
+            '<input id="kqcUrl" placeholder="http://192.168.1.2:8890">' +
+            '<input id="kqcTok" placeholder="密钥（默认 kq2048）">' +
+            '<div class="kqc-row">' +
+            '<button class="kqd-btn" id="kqcTest">测试</button>' +
+            '<button class="kqd-btn pri" id="kqcSave">保存</button>' +
+            '<button class="kqd-btn" id="kqcClose">\u2715</button>' +
+            '</div>' +
+            '<div id="kqcMsg"></div>' +
             '</div></div>' +
             '<div id="kqdDmBox"></div>' +
             '<div id="kqdDmBtns">' +
@@ -3066,6 +3092,54 @@
         function dmKeyOf(it) { return K_DM + dmSid() + '|' + (it.path || it.name || ''); }
         function dmRead(k) { try { return JSON.parse(lsGet(k, '[]')) || []; } catch (e) { return []; } }
         function dmWrite(k, a) { lsSet(k, JSON.stringify(a.slice(-800))); }
+
+        /* ---------- 云同步 ---------- */
+        function dmApiBase() { return String(lsGet(K_DM_API, '') || '').replace(/\/+$/, ''); }
+        function dmTok() { return lsGet(K_DM_TOK, '') || 'kq2048'; }
+        function dmDev() {
+            var d = lsGet(K_DM_DEV, '');
+            if (!d) { d = 'd' + Math.random().toString(36).slice(2, 8); lsSet(K_DM_DEV, d); }
+            return d;
+        }
+        function dmFetch(u, opt, ms) {
+            return new Promise(function (res, rej) {
+                var done = false;
+                var to = setTimeout(function () { if (!done) { done = true; rej(new Error('超时')); } }, ms || 6000);
+                fetch(u, opt).then(function (r) {
+                    if (done) return; done = true; clearTimeout(to); res(r);
+                }).catch(function (e) {
+                    if (done) return; done = true; clearTimeout(to); rej(e);
+                });
+            });
+        }
+        function dmPull(key) {
+            var base = dmApiBase();
+            if (!base || !key) return;
+            dmFetch(base + '/dm?k=' + encodeURIComponent(dmTok()) + '&key=' + encodeURIComponent(key),
+                { cache: 'no-store' }, 7000).then(function (r) { return r.json(); }).then(function (j) {
+                if (!j || !j.ok) return;
+                var local = dmRead(key), seen = {}, out = [];
+                local.forEach(function (x) { seen[x.t + '|' + x.x] = 1; out.push(x); });
+                (j.items || []).forEach(function (x) {
+                    var sig = x.t + '|' + x.x;
+                    if (seen[sig]) return;
+                    seen[sig] = 1;
+                    out.push({ t: x.t, x: x.x, ts: x.ts, d: x.d || '' });
+                });
+                out.sort(function (a, b) { return a.t - b.t; });
+                if (out.length !== local.length) dmWrite(key, out);
+            }).catch(function () { });
+        }
+        function dmPush(key, rec) {
+            var base = dmApiBase();
+            if (!base || !key) return;
+            var body = JSON.stringify({ key: key, t: rec.t, x: rec.x, ts: rec.ts, d: dmDev() });
+            dmFetch(base + '/dm?k=' + encodeURIComponent(dmTok()), {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: body
+            }, 9000).catch(function () { });
+        }
         function dmOn() { return lsGet(K_DM_ON, '1') === '1'; }
 
         function dmPaint() {
@@ -3080,6 +3154,7 @@
             if (DM_BOX) DM_BOX.innerHTML = '';
             if (DM_BTNS) DM_BTNS.style.display = 'flex';
             dmPaint();
+            dmPull(dmCur);
         }
 
         function dmDetach() {
@@ -3121,8 +3196,10 @@
             var v = document.getElementById('kqdVideo');
             var t = (v && !isNaN(v.currentTime)) ? Math.round(v.currentTime * 10) / 10 : 0;
             var arr = dmRead(dmCur);
-            arr.push({ t: t, x: txt.slice(0, 40), ts: Date.now() });
+            var rec = { t: t, x: txt.slice(0, 40), ts: Date.now(), d: dmDev() };
+            arr.push(rec);
             dmWrite(dmCur, arr);
+            dmPush(dmCur, rec);
             DM_INP.value = '';
             lsSet(K_DM_ON, '1');
             dmPaint();
@@ -3192,6 +3269,41 @@
             dmPaint();
         };
         document.getElementById('kqdHelp').onclick = function () { closeMore(); showGuide(); };
+
+        var CLOUD = document.getElementById('kqdCloud');
+        function openCloud() {
+            closeMore();
+            document.getElementById('kqcUrl').value = dmApiBase();
+            document.getElementById('kqcTok').value = lsGet(K_DM_TOK, '');
+            document.getElementById('kqcMsg').textContent = dmApiBase()
+                ? '已配置。弹幕会同时存到 NAS，多台设备都能看到。'
+                : '未配置：弹幕只存这台设备。填上服务地址即可多设备同步。';
+            CLOUD.style.display = 'flex';
+        }
+        function closeCloud() { CLOUD.style.display = 'none'; }
+        document.getElementById('kqdCloudBtn').onclick = openCloud;
+        document.getElementById('kqcClose').onclick = closeCloud;
+        document.getElementById('kqcTest').onclick = function () {
+            var base = String(document.getElementById('kqcUrl').value || '').trim().replace(/\/+$/, '');
+            var msg = document.getElementById('kqcMsg');
+            if (!base) { msg.textContent = '先填地址，例如 http://192.168.1.2:8890'; return; }
+            msg.textContent = '正在连接…';
+            dmFetch(base + '/health', { cache: 'no-store' }, 5000)
+                .then(function (r) { return r.json(); })
+                .then(function (j) {
+                    if (j && j.ok) msg.textContent = '连接成功，服务端已有 ' + (j.keys || 0) + ' 个视频的弹幕';
+                    else msg.textContent = '服务返回异常：' + JSON.stringify(j).slice(0, 90);
+                })
+                .catch(function (e) { msg.textContent = '连不上：' + ((e && e.message) || e); });
+        };
+        document.getElementById('kqcSave').onclick = function () {
+            var base = String(document.getElementById('kqcUrl').value || '').trim().replace(/\/+$/, '');
+            var tok = String(document.getElementById('kqcTok').value || '').trim();
+            lsSet(K_DM_API, base);
+            lsSet(K_DM_TOK, tok || 'kq2048');
+            closeCloud();
+            if (dmCur) dmPull(dmCur);
+        };
         MENU.addEventListener('click', function (e) {
             if (e.target && e.target.classList && e.target.classList.contains('kqd-mi')) closeMore();
         });
