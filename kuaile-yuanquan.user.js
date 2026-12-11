@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.1.1
+// @version      3.2.1
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.1.1';
+    var VERSION = '3.2.1';
 
     /* ============================================================
        一、存储
@@ -1941,8 +1941,6 @@
             '<input id="__kqPwdIn" type="password" inputmode="numeric" maxlength="8" ' +
             'style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #2b303b;' +
             'background:#1b1f27;color:#fff;font-size:17px;letter-spacing:5px;text-align:center;outline:none">' +
-            '<div id="__kqPwdTip" style="min-height:16px;margin-top:8px;font-size:12px;color:#e0644f;' +
-            'text-align:center;line-height:16px"></div>' +
             '<div style="display:flex;gap:8px;margin-top:12px">' +
             '<button id="__kqPwdNo" style="flex:1;padding:11px;border-radius:10px;border:none;background:#232833;color:#cdd2dc;font-size:14px">取消</button>' +
             '<button id="__kqPwdOk" style="flex:1;padding:11px;border-radius:10px;border:none;background:#c9a227;color:#191307;font-size:14px;font-weight:600">确定</button>' +
@@ -1951,7 +1949,6 @@
         (document.getElementById('__kqDir') || document.body).appendChild(ov);
 
         var inp = document.getElementById('__kqPwdIn');
-        var tip = document.getElementById('__kqPwdTip');
         setTimeout(function () { try { inp.focus(); } catch (e) { } }, 80);
 
         function close() { if (ov.parentNode) ov.parentNode.removeChild(ov); }
@@ -1962,7 +1959,6 @@
             var line = '';
             if (onBad) { try { line = onBad() || ''; } catch (e) { } }
             if (!line) line = '密码不对';
-            try { if (tip) tip.textContent = line; } catch (e) { }
             try { showToast(line); } catch (e) { }
         }
         document.getElementById('__kqPwdOk').onclick = submit;
@@ -2730,14 +2726,15 @@
             'html,body{background:#0f1013 !important;margin:0 !important;overflow:hidden !important;}' +
             'body > *:not(#__kqDir):not(#__kqPwd){display:none !important;}' +
             '#__kqDir{position:fixed;inset:0;z-index:2147483600;background:#0f1013;display:flex;flex-direction:column;' +
+            'box-sizing:border-box;padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px));' +
             'font:14px/1.4 -apple-system,"PingFang SC","Noto Sans SC",sans-serif;color:#e8e9ee;}' +
             '#__kqDir .kqd-hd{display:flex;align-items:center;gap:7px;padding:9px 11px;background:#16181d;flex:0 0 auto;}' +
             '#__kqDir .kqd-crumb{flex:1;min-width:0;font-size:13px;color:#9aa0aa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
             '#__kqDir .kqd-btn{padding:6px 12px;border-radius:14px;background:#23262d;color:#e8e9ee;font-size:12.5px;' +
             'border:none;flex:0 0 auto;font-family:inherit;}' +
             '#__kqDir .kqd-btn.pri{background:#3a6df0;}' +
-            '#__kqDir .kqd-grid{flex:1;min-height:0;overflow:auto;display:flex;flex-wrap:wrap;' +
-            'gap:3px;padding:3px;align-content:flex-start;align-items:flex-start;}' +
+            '#__kqDir .kqd-grid{flex:1;min-height:0;overflow:auto;display:flex;gap:3px;padding:3px;align-items:flex-start;}' +
+            '#__kqDir .kqd-col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:3px;}' +
             '#__kqDir #kqdNav{position:fixed;right:9px;top:9px;z-index:16;display:none;gap:6px;}' +
             '#__kqDir #kqdPos{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:16;display:none;' +
             'padding:4px 11px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;}' +
@@ -2747,11 +2744,12 @@
             '#__kqDir .kqd-ri{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
             '#__kqDir .kqd-rs{flex:none;color:#8b8f9a;font-size:11px;}' +
             '#__kqDir .kqd-rg{flex:none;color:#3a6df0;font-size:13px;}' +
-            '#__kqDir .kqd-cd{position:relative;flex:0 0 auto;width:calc((100% - 6px) / 3);background:#1b1e24;' +
+            '#__kqDir .kqd-cd{position:relative;width:100%;background:#1b1e24;' +
             'border-radius:4px;overflow:hidden;}' +
             '#__kqDir .kqd-cd.dc{aspect-ratio:1 / 1;padding-top:0;}' +
             '#__kqDir .kqd-cd.sel{outline:2px solid #3a6df0;outline-offset:-2px;}' +
-            '#__kqDir .kqd-cd img{display:block;width:100%;height:auto;background:#1b1e24;}' +
+            '#__kqDir .kqd-cd img{display:block;width:100%;height:auto;aspect-ratio:9 / 16;object-fit:cover;' +
+            'background:#1b1e24;}' +
             '#__kqDir .kqd-fd{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;' +
             'justify-content:center;gap:5px;font-size:12px;color:#cfd3dc;padding:6px;text-align:center;word-break:break-all;}' +
             '#__kqDir .kqd-fd b{font-size:25px;line-height:1;}' +
@@ -2827,30 +2825,34 @@
                 grid.innerHTML = '<div class="kqd-tip">\u8FD9\u4E2A\u6587\u4EF6\u5939\u91CC\u6CA1\u6709\u56FE\u7247\u6216\u89C6\u9891</div>';
                 return;
             }
-            var html = '', i, e;
+            var cols = ['', '', ''], i, e;
             for (i = 0; i < st.all.length; i++) {
                 e = st.all[i];
+                var ci = i % 3;
                 if (e.isDir) {
-                    html += '<div class="kqd-cd dc" data-i="' + i + '"><div class="kqd-fd"><b>\uD83D\uDCC1</b>' +
+                    cols[ci] += '<div class="kqd-cd dc" data-i="' + i + '"><div class="kqd-fd"><b>\uD83D\uDCC1</b>' +
                         '<span>' + esc(String(e.name || '').slice(0, 14)) + '</span></div></div>';
                 } else {
-                    html += '<div class="kqd-cd" data-i="' + i + '"><img data-i="' + i + '" alt="" decoding="async">' +
+                    cols[ci] += '<div class="kqd-cd" data-i="' + i + '"><img data-i="' + i + '" alt="" loading="lazy" decoding="async">' +
                         '<div class="kqd-bd"><span>' + bytesOf(e.size) + '</span>' +
                         (isVid(e) ? '<span>\u25B6</span>' : '') + '</div></div>';
                 }
             }
-            grid.innerHTML = html;
+            grid.innerHTML = '<div class="kqd-col">' + cols[0] + '</div>' +
+                '<div class="kqd-col">' + cols[1] + '</div>' +
+                '<div class="kqd-col">' + cols[2] + '</div>';
             var imgs = grid.querySelectorAll('img[data-i]');
             for (i = 0; i < imgs.length; i++) {
                 var idx = parseInt(imgs[i].getAttribute('data-i'), 10);
                 var en = st.all[idx];
                 if (!en) continue;
+                imgs[i].onload = function () { this.style.aspectRatio = 'auto'; };
                 imgs[i].onerror = function () {
                     this.style.background = '#1e222a';
                     this.alt = '';
                     this.onerror = null;
                 };
-                imgs[i].src = st.sess.thumbUrl(en, 'medium');
+                imgs[i].src = st.sess.thumbUrl(en, 'big');
             }
         }
 
