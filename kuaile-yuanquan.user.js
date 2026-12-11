@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.9.2
+// @version      3.9.3
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.9.2'
+    var VERSION = '3.9.3'
 
     /* ============================================================
        一、存储
@@ -709,8 +709,10 @@ var K_DM_EP_T = 'kl_dm_ep_t';
     ShareSession.prototype.downloadPath = function (entry, filename) {
         var self = this;
         if (entry && entry.photoUUID) {
+            var isV = /\.(mp4|mov|mkv|avi|webm|m4v|3gp|ts)$/i.test(String(entry.name || ''));
             return Promise.resolve(this.origin + '/s/' + this.sid + '/busapi/p/api/v1/stream/p/t/' +
-                entry.fileId + '/m/' + entry.photoUUID + '?st=' + encodeURIComponent(this.token || ''));
+                entry.fileId + '/' + (isV ? 'v' : 'm') + '/' + entry.photoUUID +
+                '?st=' + encodeURIComponent(this.token || ''));
         }
         var payload = {
             files: [{ path: entry.path, fileId: entry.fileId, name: entry.name }],
@@ -3248,12 +3250,25 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             var it = pv.list[i];
             var ov = document.getElementById('kqdOv');
             var im0 = ov.querySelector('img');
-            im0.src = st.sess.thumbUrl(it, 'big');
+            im0.style.transition = '';
+            im0.style.transform = '';
+            var small = st.sess.thumbUrl(it, 'medium');
+            var big = st.sess.thumbUrl(it, 'big');
+            if (small) im0.src = small;
             ov.style.display = 'flex';
             pushPlay();
+            var gen0 = pv.idx;
+            var pre = new Image();
+            pre.onload = function () {
+                if (pv.idx !== gen0) return;
+                im0.src = big;
+            };
+            pre.onerror = function () { };
+            pre.src = big;
             try {
                 st.sess.downloadPath(it, it.name).then(function (u0) {
-                    if (pv.list[pv.idx] === it) im0.src = u0;
+                    if (pv.idx !== gen0) return;
+                    if (u0 && u0 !== big) im0.src = u0;
                 }).catch(function () { });
             } catch (e) { }
             placeUI(pv.list.length);
@@ -3736,41 +3751,72 @@ var K_DM_EP_T = 'kl_dm_ep_t';
         /* 上下滑切换上一个/下一个 */
         (function bindSwipe() {
             var host = document;
-            var sy = 0, sy2 = 0, active = false;
-            function begin(y) { sy = y; sy2 = y; active = true; }
-            function end(y) {
-                if (!active) return;
-                active = false;
-                var dy = y - sy;
-                var showing = document.getElementById('kqdVideo').style.display === 'block' ||
-                    document.getElementById('kqdOv').style.display === 'flex';
-                if (!showing) return;
-                if (dy < -55) step(1);
-                else if (dy > 55) step(-1);
-            }
+            var sx = 0, sy = 0, cx = 0, cy = 0, active = false, axis = '';
             function isOpen() {
                 var v = document.getElementById('kqdVideo');
                 var o = document.getElementById('kqdOv');
-                return (v && v.style.display === 'block') || (o && o.style.display === 'flex');
+                return !!((v && v.style.display === 'block') || (o && o.style.display === 'flex'));
+            }
+            function pic() { return document.querySelector('#kqdOv img'); }
+            function begin(x, y) { sx = x; sy = y; cx = x; cy = y; active = true; axis = ''; }
+            function move(x, y) {
+                if (!active) return;
+                cx = x; cy = y;
+                var dx = cx - sx, dy = cy - sy;
+                if (!axis) {
+                    if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) axis = 'x';
+                    else if (Math.abs(dy) > 10) axis = 'y';
+                }
+                var im = pic();
+                if (axis === 'x' && im && pv.kind === 'p') {
+                    im.style.transition = 'none';
+                    im.style.transform = 'translateX(' + dx + 'px)';
+                    var o = document.getElementById('kqdOv');
+                    if (o) o.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 700));
+                }
+            }
+            function finish() {
+                if (!active) return;
+                active = false;
+                var dx = cx - sx, dy = cy - sy, ax = axis;
+                axis = '';
+                var im = pic();
+                var o = document.getElementById('kqdOv');
+                if (im) {
+                    im.style.transition = 'transform .18s ease-out';
+                    im.style.transform = '';
+                    setTimeout(function () { try { im.style.transition = ''; } catch (e) { } }, 220);
+                }
+                if (o) o.style.opacity = '';
+                if (ax === 'x') {
+                    if (dx < -55) step(1);
+                    else if (dx > 55) step(-1);
+                } else if (ax === 'y') {
+                    if (dy < -55) step(1);
+                    else if (dy > 55) step(-1);
+                }
             }
             host.addEventListener('touchstart', function (e) {
                 if (!isOpen() || !e.touches || !e.touches.length) return;
-                begin(e.touches[0].clientY);
+                begin(e.touches[0].clientX, e.touches[0].clientY);
             }, { passive: true, capture: true });
             host.addEventListener('touchmove', function (e) {
                 if (!active || !e.touches || !e.touches.length) return;
-                sy2 = e.touches[0].clientY;
+                move(e.touches[0].clientX, e.touches[0].clientY);
             }, { passive: true, capture: true });
             host.addEventListener('touchend', function (e) {
                 if (!active) return;
-                var y = sy2;
-                if (e.changedTouches && e.changedTouches.length) y = e.changedTouches[0].clientY;
-                end(y);
+                if (e.changedTouches && e.changedTouches.length) {
+                    cx = e.changedTouches[0].clientX; cy = e.changedTouches[0].clientY;
+                }
+                finish();
             }, { passive: true, capture: true });
+            host.addEventListener('touchcancel', function () { if (active) { cx = sx; cy = sy; finish(); } }, { passive: true, capture: true });
             host.addEventListener('wheel', function (e) {
                 if (!isOpen()) return;
-                if (Math.abs(e.deltaY) < 24) return;
-                step(e.deltaY > 0 ? 1 : -1);
+                if (Math.abs(e.deltaY) < 24 && Math.abs(e.deltaX) < 24) return;
+                if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) step(e.deltaX > 0 ? 1 : -1);
+                else step(e.deltaY > 0 ? 1 : -1);
             }, { passive: true, capture: true });
         })();
 
