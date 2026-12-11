@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.4.0
+// @version      3.5.2
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -49,6 +49,7 @@
     var K_HD = 'kl_thumb_hd';
     var K_DM = 'kl_dm|';
     var K_DM_ON = 'kl_dm_on';
+    var K_GUIDE = 'kl_guide_v35';
     var K_LOOSE = 'kl_include_loose';
 
     var DEFAULT_SRC = 'https://5ddd.com/xiaoying113/s/f2768912fcbf4b32be';
@@ -2782,8 +2783,9 @@
             '#__kqDir .kqd-fd{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;' +
             'justify-content:center;gap:5px;font-size:12px;color:#cfd3dc;padding:6px;text-align:center;word-break:break-all;}' +
             '#__kqDir .kqd-fd b{font-size:25px;line-height:1;}' +
-            '#__kqDir .kqd-bd{padding:3px 5px;background:#15181e;font-size:11px;color:#b9bfca;' +
-            'display:flex;justify-content:space-between;}' +
+            '#__kqDir .kqd-vt{position:absolute;left:5px;bottom:5px;width:20px;height:20px;border-radius:50%;' +
+            'background:rgba(0,0,0,.55);color:#fff;font-size:9.5px;font-style:normal;display:flex;' +
+            'align-items:center;justify-content:center;line-height:1;}' +
             '#__kqDir .kqd-tip{width:100%;padding:44px 20px;text-align:center;color:#8d929c;font-size:13px;}' +
             '#__kqDir .kqd-ck{position:absolute;right:4px;top:4px;width:19px;height:19px;border-radius:50%;' +
             'border:1.5px solid rgba(255,255,255,.72);background:rgba(0,0,0,.28);}' +
@@ -2792,8 +2794,10 @@
             'color:#fff;text-align:center;line-height:16px;}' +
             '#__kqDir .kqd-ft{flex:0 0 auto;display:flex;gap:7px;padding:8px 11px;background:#16181d;}' +
             '#__kqDir .kqd-ft .kqd-btn{flex:1;text-align:center;}' +
-            '#__kqDir #kqdVideo{position:fixed;inset:0;width:100%;height:100%;background:#000;z-index:14;display:none;}' +
-            '#__kqDir #kqdVidClose{position:fixed;left:9px;top:9px;z-index:16;display:none;}' +
+            '#__kqDir #kqdVideo{position:fixed;inset:0;width:100%;height:100%;background:#000;z-index:14;display:none;' +
+            'object-fit:cover;}' +
+            '#__kqDir #kqdVidClose{position:fixed;left:9px;top:9px;z-index:16;display:none;width:30px;height:30px;' +
+            'padding:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:15px;line-height:1;border:none;}' +
             '#__kqDir #kqdOv{position:fixed;inset:0;background:#000;z-index:13;display:none;' +
             'align-items:center;justify-content:center;}' +
             '#__kqDir #kqdOv img{max-width:100%;max-height:100%;object-fit:contain;}' +
@@ -2803,15 +2807,29 @@
             'color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 4px rgba(0,0,0,.9);will-change:transform;' +
             'animation-name:kqdDmRun;animation-timing-function:linear;animation-fill-mode:forwards;}' +
             '@keyframes kqdDmRun{from{transform:translateX(0)}to{transform:translateX(calc(-100% - 100vw))}}' +
-            '#__kqDir #kqdDmBtns{position:fixed;right:9px;top:50px;z-index:17;display:none;flex-direction:column;gap:6px;}' +
+            '#__kqDir #kqdDmBtns{position:fixed;right:12px;bottom:78px;z-index:17;display:none;flex-direction:column;gap:6px;}' +
             '#__kqDir #kqdDmBar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:none;gap:6px;align-items:center;' +
             'padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));background:rgba(18,20,24,.97);}' +
             '#__kqDir #kqdDmIn{flex:1;min-width:0;height:32px;border-radius:16px;border:1px solid #34383f;' +
             'background:#0f1115;color:#eef;font-size:13.5px;padding:0 12px;font-family:inherit;outline:none;}' +
             '#__kqDir #kqdDmGo{padding:6px 14px;border-radius:16px;background:#3a6df0;color:#fff;border:none;' +
             'font-size:13px;flex:0 0 auto;}' +
-            '#__kqDir #kqdDmCl{padding:6px 12px;border-radius:16px;background:#2a2e36;color:#cfd3dc;border:none;' +
-            'font-size:13px;flex:0 0 auto;}';
+            '#__kqDir #kqdDmCl{padding:0;width:30px;height:30px;border-radius:50%;background:#2a2e36;color:#cfd3dc;' +
+            'border:none;font-size:14px;line-height:1;flex:0 0 auto;}' +
+            '#__kqDir #kqdMore{padding:6px 11px;}' +
+            '#__kqDir #kqdMenu{position:fixed;right:9px;top:46px;z-index:30;display:none;background:#22262e;' +
+            'border-radius:10px;padding:4px;box-shadow:0 6px 22px rgba(0,0,0,.55);}' +
+            '#__kqDir .kqd-mi{display:block;width:100%;padding:9px 16px;background:none;border:none;color:#e3e7ee;' +
+            'font-size:13px;text-align:left;white-space:nowrap;font-family:inherit;border-radius:7px;}' +
+            '#__kqDir .kqd-mi:active{background:#2e333c;}' +
+            '#__kqDir #kqdGuide{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.74);display:none;' +
+            'align-items:center;justify-content:center;padding:22px;}' +
+            '#__kqDir .kqd-gc{background:#1b1e24;border-radius:14px;padding:18px 16px;max-width:340px;width:100%;' +
+            'color:#c9cfda;font-size:13.5px;line-height:1.7;}' +
+            '#__kqDir .kqd-gc b{display:block;font-size:15.5px;margin-bottom:10px;color:#fff;}' +
+            '#__kqDir .kqd-gc p{margin:0 0 6px;}' +
+            '#__kqDir .kqd-gc em{color:#7aa2ff;font-style:normal;}' +
+            '#__kqDir .kqd-gc .kqd-btn{margin-top:14px;width:100%;padding:9px 0;text-align:center;}';
         (document.head || document.documentElement).appendChild(style);
 
         var root = document.createElement('div');
@@ -2829,16 +2847,29 @@
             '<button class="kqd-btn pri" id="kqdDlAll">\u5168\u90E8\u4E0B\u8F7D</button>' +
             '</div>' +
             '<video id="kqdVideo" controls playsinline webkit-playsinline x5-playsinline preload="auto"></video>' +
-            '<button class="kqd-btn" id="kqdVidClose">\u5173\u95ED</button>' +
+            '<button class="kqd-btn" id="kqdVidClose">\u2715</button>' +
             '<div id="kqdPos"></div>' +
             '<div id="kqdNav">' +
             '<button class="kqd-btn" id="kqdPrev">上个</button>' +
             '<button class="kqd-btn" id="kqdNext">下个</button>' +
+            '<button class="kqd-btn" id="kqdMore">\u22EF</button>' +
             '</div>' +
+            '<div id="kqdMenu">' +
+            '<button class="kqd-mi" id="kqdDmToggle">弹幕：开</button>' +
+            '<button class="kqd-mi" id="kqdHelp">使用说明</button>' +
+            '</div>' +
+            '<div id="kqdGuide"><div class="kqd-gc">' +
+            '<b>怎么看 / 怎么用</b>' +
+            '<p>1. 点任意缩略图直接播放，<em>上下滑</em>切换上一个 / 下一个</p>' +
+            '<p>2. 右下角「发弹幕」，会在<em>当前播放时间</em>存一条留言，下次播到那一刻自动重飘</p>' +
+            '<p>3. 右上角 <em>\u22EF</em> 里可以一键关弹幕，或再看这份说明</p>' +
+            '<p>4. 返回键<em>先回到缩略图列表</em>，再按一次才退出页面</p>' +
+            '<p>5. 弹幕只存在这台设备上，别人看不到</p>' +
+            '<button class="kqd-btn pri" id="kqdGuideOk">知道了</button>' +
+            '</div></div>' +
             '<div id="kqdDmBox"></div>' +
             '<div id="kqdDmBtns">' +
-            '<button class="kqd-btn" id="kqdDmToggle">弹幕 开</button>' +
-            '<button class="kqd-btn" id="kqdDmSend">发弹幕</button>' +
+            '<button class="kqd-btn pri" id="kqdDmSend">发弹幕</button>' +
             '</div>' +
             '<div id="kqdDmBar">' +
             '<input id="kqdDmIn" maxlength="40" placeholder="发条弹幕…（只在本机可见）">' +
@@ -2888,8 +2919,7 @@
                         '<span>' + esc(String(e.name || '').slice(0, 14)) + '</span></div></div>';
                 } else {
                     cols[ci] += '<div class="kqd-cd" data-i="' + i + '"><img data-i="' + i + '" alt="" loading="lazy" decoding="async">' +
-                        '<div class="kqd-bd"><span>' + bytesOf(e.size) + '</span>' +
-                        (isVid(e) ? '<span>\u25B6</span>' : '') + '</div></div>';
+                        (isVid(e) ? '<i class="kqd-vt">\u25B6</i>' : '') + '</div>';
                 }
             }
             grid.innerHTML = '<div class="kqd-col">' + cols[0] + '</div>' +
@@ -2922,18 +2952,25 @@
             pv.idx = i;
             var it = pv.list[i];
             dmAttach(it);
+            pushPlay();
             var v = document.getElementById('kqdVideo');
+            var g = ++playGen;
+            try { v.pause(); } catch (e) { }
             v.style.display = 'block';
             document.getElementById('kqdVidClose').style.display = 'block';
             placeUI(pv.list.length);
             setCrumb(it.path, it.name);
             st.sess.downloadPath(it, it.name).then(function (u) {
-                v.src = u;
+                if (g !== playGen) return;
                 v.onerror = function () {
+                    if (g !== playGen) return;
                     alert('\u89C6\u9891\u65E0\u6CD5\u64AD\u653E\uFF08\u53EF\u80FD\u9700\u8981\u5728\u5206\u4EAB\u57DF\u5185\u6253\u5F00\uFF09\n' + u);
                 };
-                try { v.play(); } catch (e) { }
+                v.src = u;
+                var pr = v.play();
+                if (pr && pr.catch) pr.catch(function () { try { v.muted = true; v.play(); } catch (ee) { } });
             }).catch(function (e) {
+                if (g !== playGen) return;
                 alert('\u53D6\u4E0D\u5230\u64AD\u653E\u5730\u5740\uFF1A' + ((e && (e.message || e)) || 'unknown'));
                 placeUI(pv.list.length);
             });
@@ -2958,6 +2995,7 @@
             var ov = document.getElementById('kqdOv');
             ov.querySelector('img').src = st.sess.thumbUrl(it, 'big');
             ov.style.display = 'flex';
+            pushPlay();
             placeUI(pv.list.length);
             setCrumb(it.path, it.name);
         }
@@ -3010,13 +3048,16 @@
             else { st.sel[key] = 1; card.classList.add('sel'); }
         }
 
-        /* ---------- 弹幕：本地留言，按视频名对应 ---------- */
+        /* ---------- 弹幕 + 菜单 + 引导 + 返回栈 ---------- */
         var DM_BOX = document.getElementById('kqdDmBox');
         var DM_BTNS = document.getElementById('kqdDmBtns');
         var DM_BAR = document.getElementById('kqdDmBar');
         var DM_INP = document.getElementById('kqdDmIn');
         var DM_TAG = document.getElementById('kqdDmToggle');
-        var dmCur = '', dmLast = 0;
+        var MORE = document.getElementById('kqdMore');
+        var MENU = document.getElementById('kqdMenu');
+        var GUIDE = document.getElementById('kqdGuide');
+        var dmCur = '', dmLast = 0, menuOpen = false, pvPushed = false, playGen = 0;
 
         function dmSid() {
             var m = String(location.pathname).match(/\/s\/([0-9A-Za-z]+)/);
@@ -3029,7 +3070,7 @@
 
         function dmPaint() {
             var on = dmOn();
-            if (DM_TAG) DM_TAG.textContent = on ? '弹幕 开' : '弹幕 关';
+            if (DM_TAG) DM_TAG.textContent = on ? '弹幕：开' : '弹幕：关';
             if (DM_BOX) { DM_BOX.style.display = on ? 'block' : 'none'; if (!on) DM_BOX.innerHTML = ''; }
         }
 
@@ -3089,10 +3130,71 @@
             dmLast = t;
         }
 
+        /* ----- 菜单 ----- */
+        function closeMore() { if (MENU) MENU.style.display = 'none'; menuOpen = false; }
+        if (MORE) MORE.onclick = function (e) {
+            e.stopPropagation();
+            menuOpen = !menuOpen;
+            MENU.style.display = menuOpen ? 'block' : 'none';
+        };
+        document.addEventListener('click', function (e) {
+            if (!menuOpen) return;
+            if (MENU && MENU.contains(e.target)) return;
+            if (MORE && MORE.contains(e.target)) return;
+            closeMore();
+        }, true);
+
+        /* ----- 引导 ----- */
+        function showGuide() { if (GUIDE) GUIDE.style.display = 'flex'; }
+        document.getElementById('kqdGuideOk').onclick = function () {
+            GUIDE.style.display = 'none';
+            lsSet(K_GUIDE, '1');
+        };
+
+        /* ----- 返回栈：返回键先关播放层 ----- */
+        function pushPlay() {
+            if (pvPushed) return;
+            pvPushed = true;
+            try { history.pushState({ kqPlay: 1 }, ''); } catch (e) { }
+        }
+        function closePlay() {
+            var v = document.getElementById('kqdVideo');
+            if (v) {
+                try { v.pause(); } catch (e) { }
+                v.removeAttribute('src');
+                v.style.display = 'none';
+            }
+            ['kqdVidClose', 'kqdPos', 'kqdNav', 'kqdOv'].forEach(function (id) {
+                var el = document.getElementById(id);
+                if (el) el.style.display = 'none';
+            });
+            dmDetach();
+            closeMore();
+        }
+        function goBackPlay() {
+            if (pvPushed) {
+                try {
+                    history.back();
+                    setTimeout(function () {
+                        if (pvPushed) { pvPushed = false; closePlay(); }
+                    }, 420);
+                    return;
+                } catch (e) { pvPushed = false; }
+            }
+            closePlay();
+        }
+        window.addEventListener('popstate', function () {
+            if (pvPushed) { pvPushed = false; closePlay(); }
+        });
+
         if (DM_TAG) DM_TAG.onclick = function () {
             lsSet(K_DM_ON, dmOn() ? '0' : '1');
             dmPaint();
         };
+        document.getElementById('kqdHelp').onclick = function () { closeMore(); showGuide(); };
+        MENU.addEventListener('click', function (e) {
+            if (e.target && e.target.classList && e.target.classList.contains('kqd-mi')) closeMore();
+        });
         document.getElementById('kqdDmSend').onclick = function () {
             DM_BAR.style.display = 'flex';
             if (!dmOn()) { lsSet(K_DM_ON, '1'); dmPaint(); }
@@ -3145,24 +3247,8 @@
             });
         }
 
-        document.getElementById('kqdVidClose').onclick = function () {
-            var v = document.getElementById('kqdVideo');
-            try { v.pause(); } catch (e) { }
-            v.removeAttribute('src'); v.style.display = 'none';
-            this.style.display = 'none';
-            dmDetach();
-            var pp = document.getElementById('kqdPos');
-            if (pp) pp.style.display = 'none';
-            var nav = document.getElementById('kqdNav');
-            if (nav) nav.style.display = 'none';
-        };
-        document.getElementById('kqdOv').onclick = function () {
-            this.style.display = 'none';
-            var pp = document.getElementById('kqdPos');
-            if (pp) pp.style.display = 'none';
-            var nav = document.getElementById('kqdNav');
-            if (nav) nav.style.display = 'none';
-        };
+        document.getElementById('kqdVidClose').onclick = goBackPlay;
+        document.getElementById('kqdOv').onclick = goBackPlay;
         document.getElementById('kqdPrev').onclick = function () { step(-1); };
         document.getElementById('kqdNext').onclick = function () { step(1); };
         document.getElementById('kqdNew').onclick = function () { openUrl(location.href); };
@@ -3253,6 +3339,7 @@
         })();
 
         load(st.path, st.fid, st.name);
+        if (lsGet(K_GUIDE, '0') !== '1') setTimeout(showGuide, 1500);
         return true;
     }
 
