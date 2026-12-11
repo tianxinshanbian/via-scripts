@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      2.6.0
+// @version      2.7.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -34,7 +34,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '2.6.0';
+    var VERSION = '2.7.0';
 
     /* ============================================================
        一、存储
@@ -2558,7 +2558,10 @@
             '#__kqDir .kqd-btn{padding:6px 12px;border-radius:14px;background:#23262d;color:#e8e9ee;font-size:12.5px;' +
             'border:none;flex:0 0 auto;font-family:inherit;}' +
             '#__kqDir .kqd-btn.pri{background:#3a6df0;}' +
-            '#__kqDir .kqd-grid{flex:1;min-height:0;overflow:auto;display:block;padding:6px 10px;}' +
+            '#__kqDir .kqd-grid{flex:1;min-height:0;overflow:auto;display:grid;' +
+            'grid-template-columns:repeat(3,1fr);gap:3px;padding:3px;align-content:start;}' +
+            '#__kqDir #kqdPos{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:16;display:none;' +
+            'padding:4px 11px;border-radius:12px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;}' +
             '#__kqDir .kqd-row{display:flex;align-items:center;gap:8px;padding:12px 10px;margin-bottom:6px;' +
             'border-radius:9px;background:#1b1e24;color:#dfe3ea;font-size:13px;}' +
             '#__kqDir .kqd-row:active{background:#262a33;}' +
@@ -2605,6 +2608,7 @@
             '</div>' +
             '<video id="kqdVideo" controls playsinline webkit-playsinline x5-playsinline preload="auto"></video>' +
             '<button class="kqd-btn" id="kqdVidClose">\u5173\u95ED</button>' +
+            '<div id="kqdPos"></div>' +
             '<div id="kqdOv"><img alt=""></div>';
         document.body.appendChild(root);
 
@@ -2618,38 +2622,97 @@
             crumb.textContent = txt;
         }
 
+        var pv = { list: [], idx: 0, kind: 'v' };
+
+        function mediasOf() {
+            return st.all.filter(function (e) { return !e.isDir; });
+        }
+
+        function placeUI(n) {
+            var pp = document.getElementById('kqdPos');
+            if (pp) { pp.textContent = (pv.idx + 1) + ' / ' + n; pp.style.display = 'block'; }
+        }
+
         function render(items) {
-            var dirs = [], medias = [], others = [];
-            items.forEach(function (it) {
-                if (it.isDir) dirs.push(it);
-                else if (isImg(it) || isVid(it)) medias.push(it);
-                else others.push(it);
-            });
+            var dirs = [], medias = [];
+            items.forEach(function (it) { if (it.isDir) dirs.push(it); else if (isImg(it) || isVid(it)) medias.push(it); });
             st.all = dirs.concat(medias);
-            var html = '', i, e;
-            if (st.path) {
-                html += '<div class="kqd-row" data-up="1"><span class="kqd-ri">.. \u4E0A\u7EA7</span>' +
-                    '<span class="kqd-rg">\u2191</span></div>';
+            if (!st.all.length) {
+                grid.innerHTML = '<div class="kqd-tip">\u8FD9\u4E2A\u6587\u4EF6\u5939\u91CC\u6CA1\u6709\u56FE\u7247\u6216\u89C6\u9891</div>';
+                return;
             }
+            var html = '', i, e;
             for (i = 0; i < st.all.length; i++) {
                 e = st.all[i];
-                var label = e.isDir ? ('\uD83D\uDCC1 ' + e.name)
-                    : ((isVid(e) ? '\uD83C\uDFAC ' : '\uD83D\uDDBC ') + e.name);
-                html += '<div class="kqd-row" data-i="' + i + '">' +
-                    '<span class="kqd-ri">' + esc(label) + '</span>' +
-                    '<span class="kqd-rs">' + esc(e.isDir ? '\u76EE\u5F55' : bytesOf(e.size)) + '</span>' +
-                    '<span class="kqd-rg">\u2197</span></div>';
+                if (e.isDir) {
+                    html += '<div class="kqd-cd" data-i="' + i + '"><div class="kqd-fd"><b>\uD83D\uDCC1</b>' +
+                        '<span>' + esc(String(e.name || '').slice(0, 14)) + '</span></div></div>';
+                } else {
+                    html += '<div class="kqd-cd" data-i="' + i + '"><img data-i="' + i + '" alt="" loading="lazy">' +
+                        '<div class="kqd-bd"><span>' + bytesOf(e.size) + '</span>' +
+                        (isVid(e) ? '<span>\u25B6</span>' : '') + '</div></div>';
+                }
             }
-            for (i = 0; i < others.length; i++) {
-                e = others[i];
-                html += '<div class="kqd-row" data-o="' + i + '">' +
-                    '<span class="kqd-ri">\uD83D\uDCC4 ' + esc(e.name) + '</span>' +
-                    '<span class="kqd-rs">' + esc(bytesOf(e.size)) + '</span>' +
-                    '<span class="kqd-rg">\u2197</span></div>';
-            }
-            st.others = others;
-            if (!html) html = '<div class="kqd-tip">\u8FD9\u4E2A\u6587\u4EF6\u5939\u662F\u7A7A\u7684</div>';
             grid.innerHTML = html;
+            var imgs = grid.querySelectorAll('img[data-i]');
+            for (i = 0; i < imgs.length; i++) {
+                var idx = parseInt(imgs[i].getAttribute('data-i'), 10);
+                var en = st.all[idx];
+                if (en) imgs[i].src = st.sess.thumbUrl(en, 'medium');
+            }
+        }
+
+        /* ---------- 全屏播放：上下滑切换 ---------- */
+        function playAt(i) {
+            if (!st.sess || !pv.list.length) return;
+            if (i < 0) i = 0;
+            if (i >= pv.list.length) i = pv.list.length - 1;
+            pv.idx = i;
+            var it = pv.list[i];
+            var v = document.getElementById('kqdVideo');
+            v.style.display = 'block';
+            document.getElementById('kqdVidClose').style.display = 'block';
+            placeUI(pv.list.length);
+            setCrumb(it.path, it.name);
+            st.sess.downloadPath(it, it.name).then(function (u) {
+                v.src = u;
+                try { v.play(); } catch (e) { }
+            }).catch(function () { placeUI(pv.list.length); });
+            var nx = pv.list[i + 1];
+            if (nx) { try { var pr = new Image(); pr.src = st.sess.thumbUrl(nx, 'medium'); } catch (e) { } }
+        }
+
+        function openPlayer(it) {
+            pv.list = mediasOf().filter(function (e) { return isVid(e); });
+            pv.kind = 'v';
+            var idx = pv.list.indexOf(it);
+            playAt(idx < 0 ? 0 : idx);
+        }
+
+        /* ---------- 全屏看图：上下滑切换 ---------- */
+        function photoAt(i) {
+            if (!st.sess || !pv.list.length) return;
+            if (i < 0) i = 0;
+            if (i >= pv.list.length) i = pv.list.length - 1;
+            pv.idx = i;
+            var it = pv.list[i];
+            var ov = document.getElementById('kqdOv');
+            ov.querySelector('img').src = st.sess.thumbUrl(it, 'big');
+            ov.style.display = 'flex';
+            placeUI(pv.list.length);
+            setCrumb(it.path, it.name);
+        }
+
+        function openPhoto(it) {
+            pv.list = mediasOf().filter(function (e) { return isImg(e); });
+            pv.kind = 'p';
+            var idx = pv.list.indexOf(it);
+            photoAt(idx < 0 ? 0 : idx);
+        }
+
+        function step(d) {
+            if (pv.kind === 'v') playAt(pv.idx + d);
+            else photoAt(pv.idx + d);
         }
 
         function load(path, fid, name) {
@@ -2724,8 +2787,14 @@
             try { v.pause(); } catch (e) { }
             v.removeAttribute('src'); v.style.display = 'none';
             this.style.display = 'none';
+            var pp = document.getElementById('kqdPos');
+            if (pp) pp.style.display = 'none';
         };
-        document.getElementById('kqdOv').onclick = function () { this.style.display = 'none'; };
+        document.getElementById('kqdOv').onclick = function () {
+            this.style.display = 'none';
+            var pp = document.getElementById('kqdPos');
+            if (pp) pp.style.display = 'none';
+        };
         document.getElementById('kqdNew').onclick = function () { openUrl(location.href); };
         document.getElementById('kqdUp').onclick = function () {
             if (!st.path) return;
@@ -2762,24 +2831,51 @@
 
         grid.addEventListener('click', function (ev) {
             var t = ev.target;
-            var row = upNode(t, '.kqd-row');
-            if (!row) return;
-            if (row.getAttribute('data-up')) { load(parentOf(st.path), 0, ''); return; }
-            var oi = row.getAttribute('data-o');
-            if (oi !== null && st.others) {
-                var oe = st.others[parseInt(oi, 10)];
-                if (oe && st.sess) {
-                    st.sess.downloadPath(oe, oe.name).then(function (u) { aDownload(u, oe.name); }).catch(function () { });
-                }
-                return;
-            }
-            var idx = parseInt(row.getAttribute('data-i'), 10);
+            var card = upNode(t, '.kqd-cd');
+            if (!card) return;
+            var idx = parseInt(card.getAttribute('data-i'), 10);
             var it = st.all[idx];
             if (!it) return;
             if (it.isDir) { load(it.path, it.fileId, it.name); return; }
-            var href = isVid(it) ? playUrlOf(st.sess, it) : viewUrlOf(st.sess, it);
-            openUrl(href);
+            if (isVid(it)) { openPlayer(it); return; }
+            openPhoto(it);
         });
+
+        /* 上下滑切换上一个/下一个 */
+        (function bindSwipe() {
+            var host = document.getElementById('__kqDir');
+            var sy = 0, sy2 = 0, active = false;
+            function begin(y) { sy = y; sy2 = y; active = true; }
+            function end(y) {
+                if (!active) return;
+                active = false;
+                var dy = y - sy;
+                var showing = document.getElementById('kqdVideo').style.display === 'block' ||
+                    document.getElementById('kqdOv').style.display === 'flex';
+                if (!showing) return;
+                if (dy < -70) step(1);
+                else if (dy > 70) step(-1);
+            }
+            host.addEventListener('touchstart', function (e) {
+                if (!e.touches || !e.touches.length) return;
+                begin(e.touches[0].clientY);
+            }, { passive: true });
+            host.addEventListener('touchmove', function (e) {
+                if (e.touches && e.touches.length) sy2 = e.touches[0].clientY;
+            }, { passive: true });
+            host.addEventListener('touchend', function (e) {
+                var y = sy2;
+                if (e.changedTouches && e.changedTouches.length) y = e.changedTouches[0].clientY;
+                end(y);
+            }, { passive: true });
+            host.addEventListener('wheel', function (e) {
+                var showing = document.getElementById('kqdVideo').style.display === 'block' ||
+                    document.getElementById('kqdOv').style.display === 'flex';
+                if (!showing) return;
+                if (Math.abs(e.deltaY) < 24) return;
+                step(e.deltaY > 0 ? 1 : -1);
+            }, { passive: true });
+        })();
 
         load(st.path, st.fid, st.name);
         return true;
