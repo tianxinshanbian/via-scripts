@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.9.5
+// @version      3.9.6
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.9.5'
+    var VERSION = '3.9.6'
 
     /* ============================================================
        一、存储
@@ -3271,12 +3271,8 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             var keyB = st.sess.sid + '|' + it.fileId + '|big|' + it.path;
             var keyS = st.sess.sid + '|' + it.fileId + '|medium|' + it.path;
             if (TH.urls[keyB]) { im0.src = TH.urls[keyB]; say(''); }
-            else if (TH.urls[keyS]) { im0.src = TH.urls[keyS]; say(''); }
-            else {
-                var small = st.sess.thumbUrl(it, 'medium');
-                if (small) im0.src = small;
-                say('\u52A0\u8F7D\u4E2D\u2026');
-            }
+            else if (TH.urls[keyS]) { im0.src = TH.urls[keyS]; say('\u52A0\u8F7D\u4E2D\u2026'); }
+            else { say('\u52A0\u8F7D\u4E2D\u2026'); }
             im0.onload = function () { say(''); };
             im0.onerror = function () { };
             ov.style.display = 'flex';
@@ -3297,15 +3293,20 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                     setTimeout(function () { if (pv.idx === gen0) say(''); }, 2600);
                 });
             }
-            (function prefetchNext() {
-                var nx = pv.list[pv.idx + 1];
-                if (!nx) return;
-                var kn = st.sess.sid + '|' + nx.fileId + '|big|' + nx.path;
-                if (TH.urls[kn]) return;
-                binGet(st.sess.thumbUrl(nx, 'big'), thumbHeaders(st.sess)).then(function (b) {
-                    if (!b || !b.size) return;
-                    try { thumbPush(kn, URL.createObjectURL(b)); } catch (e) { }
-                }).catch(function () { });
+            (function prefetchAround() {
+                function grab(k) {
+                    var nx = pv.list[k];
+                    if (!nx || nx.isDir) return;
+                    var kn = st.sess.sid + '|' + nx.fileId + '|big|' + nx.path;
+                    if (TH.urls[kn]) return;
+                    binGet(st.sess.thumbUrl(nx, 'big'), thumbHeaders(st.sess)).then(function (b) {
+                        if (!b || !b.size) return;
+                        try { thumbPush(kn, URL.createObjectURL(b)); } catch (e) { }
+                    }).catch(function () { });
+                }
+                grab(pv.idx + 1);
+                grab(pv.idx + 2);
+                grab(pv.idx - 1);
             })();
             try {
                 st.sess.downloadPath(it, it.name).then(function (u0) {
@@ -3810,11 +3811,12 @@ var K_DM_EP_T = 'kl_dm_ep_t';
                     else if (Math.abs(dy) > 10) axis = 'y';
                 }
                 var im = pic();
-                if (axis === 'x' && im && pv.kind === 'p') {
+                if (im && axis && pv.kind === 'p') {
                     im.style.transition = 'none';
-                    im.style.transform = 'translateX(' + dx + 'px)';
+                    if (axis === 'x') im.style.transform = 'translateX(' + dx + 'px)';
+                    else im.style.transform = 'translate(' + Math.round(dx * 0.25) + 'px,' + dy + 'px)';
                     var o = document.getElementById('kqdOv');
-                    if (o) o.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 700));
+                    if (o) o.style.opacity = String(Math.max(0.35, 1 - Math.abs(axis === 'x' ? dx : dy) / 700));
                 }
             }
             function finish() {
