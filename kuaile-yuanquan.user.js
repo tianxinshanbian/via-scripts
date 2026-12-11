@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      3.9.3
+// @version      3.9.4
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -37,7 +37,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '3.9.3'
+    var VERSION = '3.9.4'
 
     /* ============================================================
        一、存储
@@ -2991,7 +2991,10 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             'object-fit:cover;}' +
             '#__kqDir #kqdOv{position:fixed;inset:0;background:#000;z-index:13;display:none;' +
             'align-items:center;justify-content:center;}' +
-            '#__kqDir #kqdOv img{max-width:100%;max-height:100%;object-fit:contain;}' +
+            '#__kqDir #kqdOv img{position:absolute;left:0;top:0;right:0;bottom:0;margin:auto;' +
+            'max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;}' +
+            '#__kqDir #kqdOvTip{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);' +
+            'color:#c8c8c8;font:500 13px/1.45 ' + FONT + ';z-index:3;pointer-events:none;display:none;}' +
             '#__kqDir #kqdIdx{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 12px);transform:translateX(-50%);' +
             'z-index:16;padding:4px 13px;border-radius:12px;background:rgba(0,0,0,.58);color:#fff;' +
             'font:600 13px/1.35 ' + FONT + ';opacity:0;transition:opacity .22s;pointer-events:none;white-space:nowrap;}' +
@@ -3109,7 +3112,7 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             '<button id="kqdDmCl">收起</button>' +
             '</div>' +
             '<div id="kqdIdx"></div>' +
-            '<div id="kqdOv"><img alt=""></div>';
+            '<div id="kqdOv"><img alt=""><div id="kqdOvTip"></div></div>';
         document.body.appendChild(root);
 
         var grid = document.getElementById('kqdGrid');
@@ -3258,13 +3261,32 @@ var K_DM_EP_T = 'kl_dm_ep_t';
             ov.style.display = 'flex';
             pushPlay();
             var gen0 = pv.idx;
+            var tip = document.getElementById('kqdOvTip');
+            function say(t) {
+                if (!tip) return;
+                tip.textContent = t || '';
+                tip.style.display = t ? 'block' : 'none';
+            }
+            say('\u52A0\u8F7D\u4E2D\u2026');
+            im0.onload = function () { say(''); };
+            im0.onerror = function () { say('\u52A0\u8F7D\u5931\u8D25'); };
             var pre = new Image();
             pre.onload = function () {
                 if (pv.idx !== gen0) return;
                 im0.src = big;
+                say('');
             };
-            pre.onerror = function () { };
+            pre.onerror = function () {
+                if (pv.idx !== gen0) return;
+                say('\u539F\u56FE\u52A0\u8F7D\u5931\u8D25\uFF0C\u5F53\u524D\u4E3A\u7F29\u7565\u56FE');
+                setTimeout(function () { if (pv.idx === gen0) say(''); }, 2200);
+            };
             pre.src = big;
+            (function prefetchNext() {
+                var nx = pv.list[pv.idx + 1];
+                if (!nx) return;
+                try { var im = new Image(); im.src = st.sess.thumbUrl(nx, 'big'); } catch (e) { }
+            })();
             try {
                 st.sess.downloadPath(it, it.name).then(function (u0) {
                     if (pv.idx !== gen0) return;
