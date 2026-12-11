@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         快乐源泉
 // @namespace    local.kuaile.yuanquan
-// @version      2.4.0
+// @version      2.5.0
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
 // @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
@@ -34,7 +34,7 @@
     if (window.__KL_YQ2) return;
     window.__KL_YQ2 = 1;
 
-    var VERSION = '2.4.0';
+    var VERSION = '2.5.0';
 
     /* ============================================================
        一、存储
@@ -1045,6 +1045,7 @@
             name: (startIndex + 1) + '-' + label,
             session: session,
             media: mediaOf(tree),
+            all: tree,
             total: tree.length,
             locked: false
         }];
@@ -1995,7 +1996,8 @@
             '</div>' +
             '<div id="__kqBar"><button id="__kqSel">全选</button>' +
             '<button id="__kqDl" class="pri">下载</button>' +
-            '<button id="__kqAll">全部下载</button></div>';
+            '<button id="__kqAll">全部下载</button>' +
+            '<button id="__kqDirOpen">目录</button></div>';
 
         mask.appendChild(sheet);
         document.body.appendChild(mask);
@@ -2051,6 +2053,11 @@
             if (!s) return;
             var idx = parseInt(card.getAttribute('data-x'), 10);
             if (isNaN(idx) || !s.media[idx]) return;
+            // 跨站不加载媒体：直接把这条文件所在的分享目录用浏览器打开，由脚本在页内改造展示
+            if (!isSameOrigin(s.session.origin)) {
+                openUrl(dirHref(s.session, parentOf(s.media[idx].path), 0, ''));
+                return;
+            }
             var list = s.media.map(function (e2) { return { s: s, e: e2 }; });
             openViewer(list, idx);
         }
@@ -2059,6 +2066,7 @@
         sheet.querySelector('#__kqSel').onclick = selectAll;
         sheet.querySelector('#__kqDl').onclick = downloadSelected;
         sheet.querySelector('#__kqAll').onclick = downloadAll;
+        sheet.querySelector('#__kqDirOpen').onclick = openDirList;
 
         mask.offsetHeight;
         mask.classList.add('on');
@@ -2069,6 +2077,52 @@
         setMeta('就绪');
 
         if (!ST.shares.length) resync();
+    }
+
+    /** 列出当前分享下的所有文件夹，点击就用浏览器打开对应目录页 */
+    function openDirList() {
+        var s = currentShare();
+        if (!s || !s.session) { showToast('先打开一个分享'); return; }
+        var dirs = (s.all || []).filter(function (e) { return e.isDir; });
+        var old = document.getElementById('__kqDirList');
+        if (old && old.parentNode) old.parentNode.removeChild(old);
+        var box = document.createElement('div');
+        box.id = '__kqDirList';
+        box.style.cssText = 'position:fixed;inset:0;z-index:2147483640;background:rgba(0,0,0,.72);' +
+            'display:flex;align-items:flex-end;';
+        var inner = '<div style="width:100%;max-height:74vh;overflow:auto;background:#16181d;color:#e8e9ee;' +
+            'border-radius:14px 14px 0 0;padding:12px 12px 16px;font:13px/1.5 sans-serif">' +
+            '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">' +
+            '<b style="flex:1">' + esc(s.name) + ' · 目录</b>' +
+            '<span id="__kqDirClose" style="padding:5px 12px;border-radius:13px;background:#23262d">关闭</span>' +
+            '</div>';
+        if (!dirs.length) {
+            inner += '<div style="color:#8d929c;padding:14px 0">这个分享只有根目录</div>';
+        } else {
+            dirs.forEach(function (d, i) {
+                var href = dirHref(s.session, d.path, d.fileId, d.name);
+                inner += '<div data-href="' + esc(href) + '" style="padding:10px 4px;border-bottom:1px solid #23262d;' +
+                    'display:flex;align-items:center;gap:8px">' +
+                    '<span style="font-size:16px">\uD83D\uDCC1</span>' +
+                    '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+                    esc(d.path.replace(/^\//, '')) + '</span>' +
+                    '<span style="color:#3a6df0;font-size:12px">打开</span></div>';
+            });
+        }
+        inner += '</div>';
+        box.innerHTML = inner;
+        document.body.appendChild(box);
+        box.onclick = function (e) {
+            if (e.target === box || e.target.id === '__kqDirClose') {
+                box.parentNode.removeChild(box);
+                return;
+            }
+            var row = upNode(e.target, '[data-href]');
+            if (row) {
+                openUrl(row.getAttribute('data-href'));
+                box.parentNode.removeChild(box);
+            }
+        };
     }
 
     function setMeta(t) {
@@ -2451,6 +2505,275 @@
         return true;
     }
 
+
+    /* ============================================================
+       目录页注入：浏览器直接打开分享目录链接，脚本把原生界面换成缩略图墙
+    ============================================================ */
+    function upNode(el, sel) {
+        var n = el;
+        while (n && n.nodeType === 1) {
+            if (n.matches && n.matches(sel)) return n;
+            n = n.parentNode;
+        }
+        return null;
+    }
+
+    function parentOf(p) {
+        var t = String(p || '').replace(/\/+$/, '');
+        var i = t.lastIndexOf('/');
+        return i <= 0 ? '' : t.slice(0, i);
+    }
+
+    function dirHref(sess, path, fid, name) {
+        return sess.origin + '/s/' + sess.sid + '?kqdir=1' +
+            '&kqp=' + encodeURIComponent(path || '') +
+            '&kqf=' + encodeURIComponent(fid || 0) +
+            '&kqn=' + encodeURIComponent(name || '');
+    }
+
+    function dirSelfUrl(path, fid, name) {
+        return location.origin + location.pathname + '?kqdir=1' +
+            '&kqp=' + encodeURIComponent(path || '') +
+            '&kqf=' + encodeURIComponent(fid || 0) +
+            '&kqn=' + encodeURIComponent(name || '');
+    }
+
+    function enterDir() {
+        var q;
+        try { q = new URLSearchParams(location.search); } catch (e) { return false; }
+        if (q.get('kqdir') !== '1') return false;
+        var mm = String(location.pathname || '').match(/^(.*\/s\/[0-9A-Za-z]{8,})/);
+        if (!mm) return false;
+
+        var shareUrl = location.origin + mm[1];
+        var st = {
+            path: q.get('kqp') || '',
+            fid: Number(q.get('kqf') || 0),
+            name: q.get('kqn') || '',
+            sess: null, items: [], all: [], sel: {}, gen: 0
+        };
+
+        var style = document.createElement('style');
+        style.textContent =
+            'html,body{background:#0f1013 !important;margin:0 !important;overflow:hidden !important;}' +
+            'body > *:not(#__kqDir){display:none !important;}' +
+            '#__kqDir{position:fixed;inset:0;z-index:2147483600;background:#0f1013;display:flex;flex-direction:column;' +
+            'font:14px/1.4 -apple-system,"PingFang SC","Noto Sans SC",sans-serif;color:#e8e9ee;}' +
+            '#__kqDir .kqd-hd{display:flex;align-items:center;gap:7px;padding:9px 11px;background:#16181d;flex:0 0 auto;}' +
+            '#__kqDir .kqd-crumb{flex:1;min-width:0;font-size:13px;color:#9aa0aa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+            '#__kqDir .kqd-btn{padding:6px 12px;border-radius:14px;background:#23262d;color:#e8e9ee;font-size:12.5px;' +
+            'border:none;flex:0 0 auto;font-family:inherit;}' +
+            '#__kqDir .kqd-btn.pri{background:#3a6df0;}' +
+            '#__kqDir .kqd-grid{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(3,1fr);' +
+            'gap:3px;padding:3px;align-content:start;}' +
+            '#__kqDir .kqd-cd{position:relative;padding-top:75%;background:#1b1e24;border-radius:4px;overflow:hidden;}' +
+            '#__kqDir .kqd-cd.sel{outline:2px solid #3a6df0;outline-offset:-2px;}' +
+            '#__kqDir .kqd-cd img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}' +
+            '#__kqDir .kqd-fd{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;' +
+            'justify-content:center;gap:5px;font-size:12px;color:#cfd3dc;padding:6px;text-align:center;word-break:break-all;}' +
+            '#__kqDir .kqd-fd b{font-size:25px;line-height:1;}' +
+            '#__kqDir .kqd-bd{position:absolute;left:0;right:0;bottom:0;padding:3px 5px;' +
+            'background:linear-gradient(transparent,rgba(0,0,0,.78));font-size:11px;color:#dfe3ea;' +
+            'display:flex;justify-content:space-between;}' +
+            '#__kqDir .kqd-tip{padding:44px 20px;text-align:center;color:#8d929c;font-size:13px;grid-column:1/-1;}' +
+            '#__kqDir .kqd-ck{position:absolute;right:4px;top:4px;width:19px;height:19px;border-radius:50%;' +
+            'border:1.5px solid rgba(255,255,255,.72);background:rgba(0,0,0,.28);}' +
+            '#__kqDir .kqd-cd.sel .kqd-ck{background:#3a6df0;border-color:#3a6df0;}' +
+            '#__kqDir .kqd-cd.sel .kqd-ck:after{content:"\\2713";position:absolute;inset:0;font-size:12px;' +
+            'color:#fff;text-align:center;line-height:16px;}' +
+            '#__kqDir .kqd-ft{flex:0 0 auto;display:flex;gap:7px;padding:8px 11px;background:#16181d;}' +
+            '#__kqDir .kqd-ft .kqd-btn{flex:1;text-align:center;}' +
+            '#__kqDir #kqdVideo{position:fixed;inset:0;width:100%;height:100%;background:#000;z-index:14;display:none;}' +
+            '#__kqDir #kqdVidClose{position:fixed;left:9px;top:9px;z-index:16;display:none;}' +
+            '#__kqDir #kqdOv{position:fixed;inset:0;background:#000;z-index:13;display:none;' +
+            'align-items:center;justify-content:center;}' +
+            '#__kqDir #kqdOv img{max-width:100%;max-height:100%;object-fit:contain;}';
+        (document.head || document.documentElement).appendChild(style);
+
+        var root = document.createElement('div');
+        root.id = '__kqDir';
+        root.innerHTML =
+            '<div class="kqd-hd">' +
+            '<button class="kqd-btn" id="kqdUp">\u2039 上级</button>' +
+            '<div class="kqd-crumb" id="kqdCrumb"></div>' +
+            '<button class="kqd-btn" id="kqdNew">\u65B0\u6807\u7B7E</button>' +
+            '</div>' +
+            '<div class="kqd-grid" id="kqdGrid"><div class="kqd-tip">\u6B63\u5728\u8BFB\u53D6\u2026</div></div>' +
+            '<div class="kqd-ft">' +
+            '<button class="kqd-btn" id="kqdSelAll">\u5168\u9009</button>' +
+            '<button class="kqd-btn" id="kqdDlSel">\u4E0B\u8F7D</button>' +
+            '<button class="kqd-btn pri" id="kqdDlAll">\u5168\u90E8\u4E0B\u8F7D</button>' +
+            '</div>' +
+            '<video id="kqdVideo" controls playsinline webkit-playsinline x5-playsinline preload="auto"></video>' +
+            '<button class="kqd-btn" id="kqdVidClose">\u5173\u95ED</button>' +
+            '<div id="kqdOv"><img alt=""></div>';
+        document.body.appendChild(root);
+
+        var grid = document.getElementById('kqdGrid');
+        var crumb = document.getElementById('kqdCrumb');
+
+        function setCrumb(path, name) {
+            var parts = String(path || '').split('/').filter(Boolean);
+            var txt = '\u6839\u76EE\u5F55' + (parts.length ? ' / ' + parts.join(' / ') : '');
+            if (!parts.length && name) txt = name;
+            crumb.textContent = txt;
+        }
+
+        function render(items) {
+            var dirs = [], medias = [];
+            items.forEach(function (it) { if (it.isDir) dirs.push(it); else if (isImg(it) || isVid(it)) medias.push(it); });
+            st.all = dirs.concat(medias);
+            if (!st.all.length) {
+                grid.innerHTML = '<div class="kqd-tip">\u8FD9\u4E2A\u6587\u4EF6\u5939\u91CC\u6CA1\u6709\u56FE\u7247\u6216\u89C6\u9891</div>';
+                return;
+            }
+            var html = '', i, e;
+            for (i = 0; i < st.all.length; i++) {
+                e = st.all[i];
+                if (e.isDir) {
+                    html += '<div class="kqd-cd" data-i="' + i + '"><div class="kqd-fd"><b>\uD83D\uDCC1</b>' +
+                        '<span>' + esc(String(e.name || '').slice(0, 16)) + '</span></div></div>';
+                } else {
+                    html += '<div class="kqd-cd" data-i="' + i + '"><img data-i="' + i + '" alt="" loading="lazy">' +
+                        '<div class="kqd-ck" data-ck="1" data-i="' + i + '"></div>' +
+                        '<div class="kqd-bd"><span>' + bytesOf(e.size) + '</span>' +
+                        (isVid(e) ? '<span>\u25B6</span>' : '') + '</div></div>';
+                }
+            }
+            grid.innerHTML = html;
+            var imgs = grid.querySelectorAll('img[data-i]');
+            for (i = 0; i < imgs.length; i++) {
+                var idx = parseInt(imgs[i].getAttribute('data-i'), 10);
+                var en = st.all[idx];
+                if (en) imgs[i].src = st.sess.thumbUrl(en, 'medium');
+            }
+        }
+
+        function load(path, fid, name) {
+            var gen = ++st.gen;
+            st.path = path || ''; st.fid = fid || 0; st.name = name || '';
+            st.sel = {};
+            setCrumb(path, name);
+            grid.innerHTML = '<div class="kqd-tip">\u6B63\u5728\u8BFB\u53D6\u2026</div>';
+            openShare(shareUrl).then(function (sess) {
+                st.sess = sess;
+                return sess.list(path || '', fid || 0);
+            }).then(function (items) {
+                if (gen !== st.gen) return;
+                st.items = items;
+                render(items);
+                try {
+                    history.replaceState(null, '', dirSelfUrl(st.path, st.fid, st.name));
+                } catch (e) { }
+            }).catch(function (err) {
+                if (gen !== st.gen) return;
+                grid.innerHTML = '<div class="kqd-tip">\u6253\u4E0D\u5F00\uFF1A' +
+                    (err && err.needPwd ? '\u8FD9\u4E2A\u5206\u4EAB\u9700\u8981\u5BC6\u7801' : '\u7F51\u7EDC\u6216\u6743\u9650\u95EE\u9898') +
+                    '</div>';
+            });
+        }
+
+        function toggleSel(card) {
+            var idx = card.getAttribute('data-i');
+            var key = 'i' + idx;
+            if (st.sel[key]) { delete st.sel[key]; card.classList.remove('sel'); }
+            else { st.sel[key] = 1; card.classList.add('sel'); }
+        }
+
+        function playVid(it) {
+            if (!st.sess) return;
+            var v = document.getElementById('kqdVideo');
+            var cl = document.getElementById('kqdVidClose');
+            v.style.display = 'block';
+            cl.style.display = 'block';
+            st.sess.downloadPath(it, it.name).then(function (u) {
+                v.src = u;
+                try { v.play(); } catch (e) { }
+            }).catch(function () {
+                v.style.display = 'none'; cl.style.display = 'none';
+                alert('\u8FD9\u4E2A\u89C6\u9891\u6253\u4E0D\u5F00');
+            });
+        }
+
+        function previewImg(it) {
+            if (!st.sess) return;
+            var ov = document.getElementById('kqdOv');
+            ov.querySelector('img').src = st.sess.thumbUrl(it, 'big');
+            ov.style.display = 'flex';
+        }
+
+        function dlOne(it) {
+            return st.sess.downloadPath(it, it.name).then(function (u) { aDownload(u, it.name); });
+        }
+
+        function dlMany(list) {
+            var i = 0;
+            function next() {
+                if (i >= list.length) return;
+                var it = list[i++];
+                dlOne(it).catch(function () { }).then(function () { setTimeout(next, 420); });
+            }
+            next();
+        }
+
+        document.getElementById('kqdVidClose').onclick = function () {
+            var v = document.getElementById('kqdVideo');
+            try { v.pause(); } catch (e) { }
+            v.removeAttribute('src'); v.style.display = 'none';
+            this.style.display = 'none';
+        };
+        document.getElementById('kqdOv').onclick = function () { this.style.display = 'none'; };
+        document.getElementById('kqdNew').onclick = function () { openUrl(location.href); };
+        document.getElementById('kqdUp').onclick = function () {
+            if (!st.path) return;
+            load(parentOf(st.path), 0, '');
+        };
+        document.getElementById('kqdSelAll').onclick = function () {
+            var medias = st.all.filter(function (e) { return !e.isDir; });
+            var allOn = medias.length && medias.every(function (e, i) { return st.sel['i' + st.all.indexOf(e)]; });
+            st.sel = {};
+            grid.querySelectorAll('.kqd-cd').forEach(function (c) { c.classList.remove('sel'); });
+            if (!allOn) {
+                medias.forEach(function (e) {
+                    var idx = st.all.indexOf(e);
+                    st.sel['i' + idx] = 1;
+                    var card = grid.querySelector('.kqd-cd[data-i="' + idx + '"]');
+                    if (card) card.classList.add('sel');
+                });
+            }
+        };
+        document.getElementById('kqdDlSel').onclick = function () {
+            var list = [];
+            Object.keys(st.sel).forEach(function (k) {
+                var e = st.all[parseInt(k.slice(1), 10)];
+                if (e && !e.isDir) list.push(e);
+            });
+            if (!list.length) { alert('\u8FD8\u6CA1\u9009\u4E1C\u897F'); return; }
+            dlMany(list);
+        };
+        document.getElementById('kqdDlAll').onclick = function () {
+            var list = st.all.filter(function (e) { return !e.isDir; });
+            if (!list.length) return;
+            dlMany(list);
+        };
+
+        grid.addEventListener('click', function (ev) {
+            var t = ev.target;
+            var card = upNode(t, '.kqd-cd');
+            if (!card) return;
+            var idx = parseInt(card.getAttribute('data-i'), 10);
+            var it = st.all[idx];
+            if (!it) return;
+            if (t.getAttribute && t.getAttribute('data-ck')) { toggleSel(card); return; }
+            if (it.isDir) { load(it.path, it.fileId, it.name); return; }
+            if (isVid(it)) { playVid(it); return; }
+            previewImg(it);
+        });
+
+        load(st.path, st.fid, st.name);
+        return true;
+    }
+
     /** 在飞牛分享页里，把当前这条分享接管进列表并顺手打开面板 */
     function adoptPageShare() {
         if (!/5ddd\.com$/i.test(location.hostname || '')) return;
@@ -2477,6 +2800,7 @@
     }
 
     function boot() {
+        if (enterDir()) return;
         try { if (enterEmbed()) return; } catch (e) { }
         try { mount(); } catch (e) { }
         setTimeout(function () {
