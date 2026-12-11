@@ -1,0 +1,1956 @@
+// ==UserScript==
+// @name         快乐源泉
+// @namespace    local.kuaile.yuanquan
+// @version      2.0.0
+// @updateURL    https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
+// @downloadURL  https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js
+// @description  飞牛分享聚合：自动识别 TXT 清单里的分享链接、缩略图墙（不显示文件名）、大图/视频查看器、批量下载
+// @run-at       document-end
+// @match        https://5ddd.com/*
+// @match        https://*.5ddd.com/*
+// @include      *
+// @grant        GM_xmlhttpRequest
+// @connect      *
+// ==/UserScript==
+
+/*
+  快乐源泉 v2 —— 把 App 版的能力搬进 Via：
+  1. 自动识别：读内置飞牛分享里的 .txt，抽出分享链接（带密码时按就近规则配对）
+  2. 缩略图墙：走 /s/thumb/{sid} 接口，格子只给图和大小，不显示文件名
+  3. 查看器：全屏看图、上下滑翻页；视频点击播放
+  4. 批量下载：勾选后逐个交给下载器
+  5. 在线更新：读 version-kuaile.js / .json，发现新版弹提示条
+  密码只在当次解析和查看时输入，不落盘。
+*/
+(function () {
+    'use strict';
+
+    if (window.top !== window.self) return;
+    if (window.__KL_YQ2) return;
+    window.__KL_YQ2 = 1;
+
+    var VERSION = '2.0.0';
+
+    /* ============================================================
+       一、存储
+    ============================================================ */
+    var K_SRC = 'kl_src_url';
+    var K_MANUAL = 'kl_manual_shares';
+    var K_POS = 'kl_ball_pos';
+    var K_SHOWNAME = 'kl_show_name';
+    var K_LOOSE = 'kl_include_loose';
+
+    var DEFAULT_SRC = 'https://5ddd.com/xiaoying113/s/f2768912fcbf4b32be';
+
+    function lsGet(k, d) {
+        try { var v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; }
+    }
+    function lsSet(k, v) {
+        try { localStorage.setItem(k, v); } catch (e) { }
+    }
+
+    function srcList() {
+        var out = [];
+        var s = (lsGet(K_SRC, DEFAULT_SRC) || '').trim();
+        if (s) out.push({ url: s, label: '清单' });
+        try {
+            var arr = JSON.parse(lsGet(K_MANUAL, '[]'));
+            if (arr && arr.length) {
+                for (var i = 0; i < arr.length; i++) {
+                    var u = String(arr[i] && arr[i].url || '').trim();
+                    if (!u) continue;
+                    out.push({ url: u, label: (arr[i].name || '') || ('手动 ' + (i + 1)) });
+                }
+            }
+        } catch (e) { }
+        return out;
+    }
+
+    /* ============================================================
+       二、基础工具
+    ============================================================ */
+    function esc(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function utf8Bytes(s) {
+        var out = [], i, c;
+        for (i = 0; i < s.length; i++) {
+            c = s.charCodeAt(i);
+            if (c < 0x80) out.push(c);
+            else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+            else if (c < 0xd800 || c >= 0xe000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+            else {
+                i++;
+                c = 0x10000 + (((c & 0x3ff) << 10) | (s.charCodeAt(i) & 0x3ff));
+                out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+            }
+        }
+        return out;
+    }
+
+    var MD5_T = [];
+    (function () { for (var i = 0; i < 64; i++) MD5_T[i] = (Math.abs(Math.sin(i + 1)) * 4294967296) | 0; })();
+
+    function md5(str) {
+        var b = utf8Bytes(String(str)), len = b.length;
+        var words = [], i;
+        for (i = 0; i < len; i++) words[i >> 2] = (words[i >> 2] || 0) | (b[i] << ((i % 4) * 8));
+        words[i >> 2] = (words[i >> 2] || 0) | (0x80 << ((i % 4) * 8));
+        var nblk = ((len + 8) >> 6) + 1;
+        while (words.length < nblk * 16) words.push(0);
+        words[nblk * 16 - 2] = len * 8;
+
+        var a0 = 1732584193, b0 = -271733879, c0 = -1732584194, d0 = 271733878;
+        function rotl(x, n) { return (x << n) | (x >>> (32 - n)); }
+        function add() {
+            var s = 0, j;
+            for (j = 0; j < arguments.length; j++) s = (s + arguments[j]) | 0;
+            return s;
+        }
+        var S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+        var g;
+        for (i = 0; i < nblk; i++) {
+            var olda = a0, oldb = b0, oldc = c0, oldd = d0;
+            for (g = 0; g < 64; g++) {
+                var f, kk, sh;
+                if (g < 16) { f = (b0 & c0) | (~b0 & d0); kk = g; }
+                else if (g < 32) { f = (b0 & d0) | (c0 & ~d0); kk = (5 * g + 1) % 16; }
+                else if (g < 48) { f = b0 ^ c0 ^ d0; kk = (3 * g + 5) % 16; }
+                else { f = c0 ^ (b0 | ~d0); kk = (7 * g) % 16; }
+                sh = S[(g >> 4) * 4 + (g % 4)];
+                var tmp = d0;
+                d0 = c0;
+                c0 = b0;
+                b0 = add(b0, rotl(add(a0, f, MD5_T[g], words[i * 16 + kk] || 0), sh));
+                a0 = tmp;
+            }
+            a0 = add(a0, olda); b0 = add(b0, oldb); c0 = add(c0, oldc); d0 = add(d0, oldd);
+        }
+        function hex(n) {
+            var s = '', j, t;
+            for (j = 0; j < 4; j++) {
+                t = (n >>> (j * 8)) & 0xff;
+                s += (t < 16 ? '0' : '') + t.toString(16);
+            }
+            return s;
+        }
+        return hex(a0) + hex(b0) + hex(c0) + hex(d0);
+    }
+
+    function sha256Hex(str) {
+        var sub = crypto && crypto.subtle;
+        if (!sub) return Promise.resolve('');
+        var buf = new TextEncoder().encode(str);
+        return crypto.subtle.digest('SHA-256', buf).then(function (d) {
+            var b = new Uint8Array(d), out = '', i;
+            for (i = 0; i < b.length; i++) out += ('0' + b[i].toString(16)).slice(-2);
+            return out;
+        }).catch(function () { return ''; });
+    }
+
+    function bytesOf(n) {
+        if (!n || n <= 0) return '';
+        if (n < 1024) return n + 'B';
+        if (n < 1024 * 1024) return (n / 1024).toFixed(0) + 'K';
+        if (n < 1024 * 1024 * 1024) return (n / 1048576).toFixed(1) + 'M';
+        return (n / 1073741824).toFixed(2) + 'G';
+    }
+
+    function extOf(name) {
+        var m = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+        return m ? m[1] : '';
+    }
+
+    var IMG_EXT = { jpg: 1, jpeg: 1, png: 1, gif: 1, webp: 1, bmp: 1, heic: 1, heif: 1, avif: 1 };
+    var VID_EXT = { mp4: 1, mov: 1, mkv: 1, avi: 1, webm: 1, m4v: 1, '3gp': 1, ts: 1 };
+    function isImg(e) { return !e.isDir && !!IMG_EXT[extOf(e.name)]; }
+    function isVid(e) { return !e.isDir && !!VID_EXT[extOf(e.name)]; }
+
+    /* ============================================================
+       三、网络：GM 通道（绕 CORS）+ 二进制兜底
+    ============================================================ */
+    function hasGM() { return typeof GM_xmlhttpRequest === 'function'; }
+
+    function gm(method, url, headers, data, timeout) {
+        return new Promise(function (resolve, reject) {
+            if (!hasGM()) { reject(new Error('no_gm')); return; }
+            var done = false;
+            function fin(ok, v) { if (done) return; done = true; ok ? resolve(v) : reject(v); }
+            try {
+                GM_xmlhttpRequest({
+                    method: method || 'GET',
+                    url: url,
+                    headers: headers || {},
+                    data: data,
+                    timeout: timeout || 20000,
+                    onload: function (r) { fin(true, { status: r.status, text: r.responseText || '' }); },
+                    onerror: function () { fin(false, new Error('network')); },
+                    ontimeout: function () { fin(false, new Error('timeout')); }
+                });
+            } catch (e) { fin(false, e); }
+        });
+    }
+
+    /** 拿二进制：先试 blob，再试 arraybuffer，都不行返回 null */
+    function gmBin(url, headers) {
+        return new Promise(function (resolve) {
+            if (!hasGM()) { resolve(null); return; }
+            var tried = 0, done = false;
+            function fin(v) { if (done) return; done = true; resolve(v || null); }
+
+            function go(type) {
+                tried++;
+                var settled = false;
+                var tm = setTimeout(function () { if (!settled) { settled = true; go2(); } }, 25000);
+                function done1(v) { if (settled) return; settled = true; clearTimeout(tm); if (v) fin(v); else go2(); }
+                try {
+                    GM_xmlhttpRequest({
+                        method: 'GET',
+                        url: url,
+                        headers: headers || {},
+                        timeout: 25000,
+                        responseType: type,
+                        onload: function (r) {
+                            var b = r.response;
+                            if (!b) { done1(null); return; }
+                            if (type === 'blob') {
+                                if (b.size > 0) done1(b); else done1(null);
+                            } else {
+                                if (b.byteLength > 0) done1(new Blob([b])); else done1(null);
+                            }
+                        },
+                        onerror: function () { done1(null); },
+                        ontimeout: function () { done1(null); }
+                    });
+                } catch (e) { done1(null); }
+            }
+            function go2() {
+                if (tried === 0) { go('blob'); return; }
+                if (tried === 1) { go('arraybuffer'); return; }
+                fin(null);
+            }
+            go2();
+        });
+    }
+
+    /** fetch 兜底：同源时不受 CORS 限制，比 GM 更稳 */
+    function fetchBin(url) {
+        if (typeof fetch !== 'function') return Promise.resolve(null);
+        return fetch(url, { credentials: 'include', cache: 'no-store' })
+            .then(function (r) { return r.ok ? r.blob() : null; })
+            .then(function (b) { return (b && b.size) ? b : null; })
+            .catch(function () { return null; });
+    }
+
+    /** 取二进制：GM 优先，失败再 fetch */
+    function binGet(url, headers) {
+        return gmBin(url, headers).then(function (b) {
+            if (b && b.size) return b;
+            return fetchBin(url);
+        });
+    }
+
+    function blobToBytes(blob) {
+        return new Promise(function (resolve) {
+            if (!blob) { resolve(null); return; }
+            var settled = false;
+            function fin(v) { if (settled) return; settled = true; resolve(v); }
+            function viaReader() {
+                try {
+                    var r = new FileReader();
+                    r.onload = function () { fin(new Uint8Array(r.result)); };
+                    r.onerror = function () { fin(null); };
+                    r.readAsArrayBuffer(blob);
+                } catch (e) { fin(null); }
+            }
+            if (blob.arrayBuffer) {
+                blob.arrayBuffer().then(function (ab) { fin(new Uint8Array(ab)); })
+                    .catch(viaReader);
+            } else {
+                viaReader();
+            }
+        });
+    }
+
+    /* ============================================================
+       四、飞牛分享协议
+    ============================================================ */
+    var SIGN_PREFIX = 'NDzZTVxnRKP8Z0jXg1VAMonaG8akvh';
+    var SIGN_KEY = '814&d6470861a4cfbbb4fe2fd3f$6581f6';
+    var CONNECT_KEY = 'zIGtkc3dqZnJpd29qZXJqa2w7c';
+    var UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36';
+
+    function authx(path, body, key, prefix) {
+        var ts = String(Date.now());
+        var nonce = String((parseInt(ts, 10) % 900000) + 100000);
+        var sign = md5([prefix || SIGN_PREFIX, path, nonce, ts, md5(body || ''), key || SIGN_KEY].join('_'));
+        return 'nonce=' + nonce + '&timestamp=' + ts + '&sign=' + sign;
+    }
+
+    function parseShareUrl(raw) {
+        var u = String(raw || '').trim();
+        if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+        var m = u.match(/\/s\/([0-9A-Za-z]+)/);
+        if (!m) return null;
+        var sid = m[1];
+        var hostMatch = u.match(/^https?:\/\/([^\/:?#]+)/i);
+        var host = hostMatch ? hostMatch[1] : '';
+        if (!host) return null;
+        var portMatch = u.match(/^https?:\/\/[^\/:?#]+:(\d+)/);
+        var scheme = (u.match(/^(https?):/i) || [])[1] || 'https';
+        var port = portMatch ? portMatch[1] : '';
+        var fnId = null;
+        var subDomain = /\.5ddd\.com$/i.test(host) && !/^(www\.)?5ddd\.com$/i.test(host);
+        if (subDomain) {
+            fnId = host.replace(/\.5ddd\.com$/i, '');
+        } else if (/(^|\.)5ddd\.com$/i.test(host)) {
+            // 路径式：https://5ddd.com/{fnId}/s/{sid}
+            var segs = u.replace(/^https?:\/\/[^\/]+/i, '').split('/').filter(function (x) { return x; });
+            if (segs.length > 1 && segs[1] === 's') fnId = segs[0];
+        }
+        var origin;
+        if (fnId && !subDomain) origin = scheme + '://' + fnId + '.5ddd.com';
+        else origin = scheme + '://' + host + (port ? ':' + port : '');
+        return {
+            sid: sid,
+            host: host,
+            scheme: scheme,
+            port: port,
+            fnId: fnId,
+            pathMode: !!(fnId && !subDomain),
+            origin: origin
+        };
+    }
+
+    function connectInfo(fnId) {
+        var body = JSON.stringify({ fnId: fnId });
+        return sha256Hex('trim_connect`' + fnId + '`' + Date.now() + '`anna').then(function (sig) {
+            return gm('POST', 'https://5ddd.com/api/v1/fn/con', {
+                'content-type': 'application/json',
+                'fn-sign': sig,
+                'authx': authx('/api/v1/fn/con', body, CONNECT_KEY, SIGN_PREFIX),
+                'accept': 'application/json',
+                'user-agent': UA
+            }, body, 15000);
+        }).then(function (r) {
+            var j = JSON.parse(r.text || '{}');
+            if (j.code !== 0 || !j.data) throw new Error('connect ' + (j.msg || j.code));
+            return j.data;
+        });
+    }
+
+    function originFromInfo(info) {
+        var fn = (info.fn && info.fn[0]) || '';
+        if (fn) {
+            if (fn.indexOf(':') > 0) return 'https://' + fn;
+            return 'https://' + fn;
+        }
+        var pubs = info.publicIpv4 || [];
+        var p = (info.port || {}).httpsPort || 0;
+        if (pubs.length && p) return 'https://' + pubs[0] + ':' + p;
+        return '';
+    }
+
+    function ShareSession(sid, origin, token) {
+        this.sid = sid;
+        this.origin = origin;
+        this.token = token || '';
+    }
+
+    ShareSession.prototype.api = function (path, payload, timeout) {
+        var p = '/s/' + this.sid + path;
+        var body = JSON.stringify(payload);
+        var headers = {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'user-agent': UA,
+            'authx': authx(p, body)
+        };
+        if (this.token) headers['auth'] = this.token;
+        return gm('POST', this.origin + p, headers, body, timeout || 20000).then(function (r) {
+            var j;
+            try { j = JSON.parse(r.text || '{}'); } catch (e) { throw new Error('返回格式异常'); }
+            if (j.code !== 0) {
+                var err = new Error(j.msg || ('code ' + j.code));
+                err.code = j.code;
+                throw err;
+            }
+            return j.data || {};
+        });
+    };
+
+    ShareSession.prototype.list = function (path, fileId) {
+        var self = this;
+        return this.api('/api/v1/share/list', { shareId: this.sid, path: path || '', fileId: fileId || 0 })
+            .then(function (d) {
+                var files = d.files || [];
+                return files.map(function (f) {
+                    var p = (path || '/').replace(/\/+$/, '');
+                    return {
+                        name: f.file,
+                        isDir: f.isDir === 1,
+                        size: f.size || 0,
+                        mtime: f.modTime || f.mtime || 0,
+                        fileId: f.fileId,
+                        path: (p === '' ? '' : p) + '/' + f.file
+                    };
+                });
+            });
+    };
+
+    ShareSession.prototype.walk = function (maxItems, maxDepth, onTick) {
+        var self = this;
+        var count = 0;
+        var out = [];
+        function rec(path, fid, depth) {
+            if (depth > (maxDepth || 12)) return Promise.resolve();
+            return self.list(path, fid).then(function (items) {
+                var chain = Promise.resolve();
+                items.forEach(function (it) {
+                    if (count >= (maxItems || 5000)) return;
+                    count++;
+                    if (onTick && count % 100 === 0) { try { onTick(count); } catch (e) { } }
+                    out.push(it);
+                    if (it.isDir) {
+                        chain = chain.then(function () {
+                            if (count >= (maxItems || 5000)) return;
+                            return rec(it.path, it.fileId, depth + 1);
+                        });
+                    }
+                });
+                return chain;
+            });
+        }
+        return rec('', 0, 0).then(function () { return out; });
+    };
+
+    ShareSession.prototype.downloadPath = function (entry, filename) {
+        var self = this;
+        var payload = {
+            files: [{ path: entry.path, fileId: entry.fileId, name: entry.name }],
+            shareId: this.sid,
+            downloadFilename: filename || entry.name
+        };
+        return this.api('/api/v1/share/download', payload, 30000).then(function (d) {
+            var p = d.path || '';
+            if (!p) throw new Error('没有下载地址');
+            return p.indexOf('http') === 0 ? p : self.origin + p;
+        });
+    };
+
+    ShareSession.prototype.rawText = function (entry) {
+        var self = this;
+        return this.downloadPath(entry, entry.name).then(function (u) {
+            return binGet(u, {
+                'Cookie': self.sid + '=' + self.token,
+                'user-agent': UA
+            });
+        }).then(function (blob) {
+            if (!blob) return '';
+            return blobToBytes(blob).then(function (bytes) {
+                if (!bytes || !bytes.length) return '';
+                if (bytes.length > 2 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+                    return new TextDecoder('utf-8').decode(bytes.subarray(3));
+                }
+                return decodeText(bytes);
+            });
+        });
+    };
+
+    ShareSession.prototype.thumbUrl = function (entry, size) {
+        if (!entry.fileId) return '';
+        return this.origin + '/s/thumb/' + this.sid +
+            '?fileId=' + encodeURIComponent(entry.fileId) +
+            '&path=' + encodeURIComponent(entry.path) +
+            '&size=' + (size || 'medium');
+    };
+
+    /** 打开分享：先按 host 直连，失败再用 FN Connect 换地址 */
+    var FN_CACHE = {};
+
+    function openShare(rawUrl, pwd) {
+        var p = parseShareUrl(rawUrl);
+        if (!p) return Promise.reject(new Error('链接里没有 /s/ 分享ID'));
+        var password = pwd || '';
+
+        function pwdAt(origin) {
+            var body = JSON.stringify({ shareId: p.sid, passwd: password || null });
+            var path = '/s/' + p.sid + '/api/v1/share/pwd';
+            return gm('POST', origin + path, {
+                'Content-Type': 'application/json',
+                'accept': 'application/json',
+                'user-agent': UA,
+                'auth': '0000000000000000',
+                'authx': authx(path, body)
+            }, body, 20000).then(function (r) {
+                var j;
+                try { j = JSON.parse(r.text || '{}'); } catch (e) { throw new Error('接口返回异常'); }
+                if (j.code === 3000008 || j.code === 3000009) {
+                    var e = new Error('need_password');
+                    e.needPwd = true;
+                    throw e;
+                }
+                if (j.code !== 0 || !j.data || !j.data.token) {
+                    var e2 = new Error(j.msg || ('打开失败 code ' + j.code));
+                    e2.code = j.code;
+                    throw e2;
+                }
+                if (p.fnId) FN_CACHE[p.fnId] = origin;
+                var s = new ShareSession(p.sid, origin, j.data.token);
+                s.type = j.data.type || 0;
+                s.shareName = (j.data.name || '').trim();
+                return s;
+            });
+        }
+
+        var firstOrigin = (p.fnId && FN_CACHE[p.fnId]) || p.origin;
+        return pwdAt(firstOrigin).catch(function (err) {
+            if (err && err.needPwd) throw err;
+            if (!p.fnId) throw err;
+            var alt = FN_CACHE[p.fnId];
+            if (alt && alt !== firstOrigin) throw err;
+            return connectInfo(p.fnId).then(function (info) {
+                var o = originFromInfo(info);
+                if (!o) throw new Error('NAS 离线');
+                return pwdAt(o);
+            });
+        });
+    }
+
+    /** 限并发 map，避免几十个分享同时打 */
+    function poolMap(items, limit, fn) {
+        var results = new Array(items.length);
+        var i = 0, active = 0, done = 0;
+        return new Promise(function (resolve) {
+            if (!items.length) { resolve(results); return; }
+            function kick() {
+                while (active < limit && i < items.length) {
+                    (function (idx) {
+                        active++;
+                        Promise.resolve().then(function () { return fn(items[idx], idx); })
+                            .then(function (v) { results[idx] = v; })
+                            .catch(function () { results[idx] = null; })
+                            .then(function () {
+                                active--; done++;
+                                if (done === items.length) resolve(results);
+                                else kick();
+                            });
+                    })(i++);
+                }
+            }
+            kick();
+        });
+    }
+
+    /* ============================================================
+       五、分享显示名（移植 App 的 ShareNames）
+    ============================================================ */
+    var TAIL_TRIM = ' _-.\u00b7\u3001,\uff0c(\uff08[\u3010';
+    var STEM_SPLIT = ' -_.(\uff08[\u3010\u3011';
+
+    function kTidy(raw) {
+        var s = String(raw == null ? '' : raw).trim().replace(/\s+/g, ' ');
+        while (s.length && TAIL_TRIM.indexOf(s.charAt(s.length - 1)) >= 0) s = s.slice(0, -1).replace(/\s+$/, '');
+        if (s.length > 5) {
+            var dot = s.lastIndexOf('.');
+            if (dot > 0) {
+                var ext = s.slice(dot + 1);
+                if (ext.length >= 1 && ext.length <= 5 && s.slice(0, dot).length >= 2) s = s.slice(0, dot);
+            }
+        }
+        if (s.length > 20) s = s.slice(0, 19) + '…';
+        return s;
+    }
+
+    function kCommonPrefix(names) {
+        var prefix = names[0];
+        for (var i = 1; i < names.length; i++) {
+            var n = names[i], j = 0, max = Math.min(prefix.length, n.length);
+            while (j < max && prefix.charAt(j) === n.charAt(j)) j++;
+            prefix = prefix.slice(0, j);
+            if (!prefix) return null;
+        }
+        var cleaned = kTidy(prefix);
+        return cleaned.length >= 2 ? cleaned : null;
+    }
+
+    function kStem(name) {
+        var base = name.replace(/\.[^.]*$/, '');
+        var cut = -1, i;
+        for (i = 0; i < base.length; i++) if (STEM_SPLIT.indexOf(base.charAt(i)) >= 0) { cut = i; break; }
+        return cut > 0 ? base.slice(0, cut) : base;
+    }
+
+    function kDominant(names) {
+        var buckets = {}, i;
+        for (i = 0; i < names.length; i++) {
+            var stem = kStem(names[i]);
+            if (stem.length < 2) continue;
+            if (!/[\u4e00-\u9fff]/.test(stem)) continue;
+            buckets[stem] = (buckets[stem] || 0) + 1;
+        }
+        var best = null, bestN = 0;
+        for (var k in buckets) if (buckets[k] > bestN) { best = k; bestN = buckets[k]; }
+        if (!best) return null;
+        if (bestN * 2 < names.length) return null;
+        return kTidy(best);
+    }
+
+    function kGuess(tree) {
+        if (!tree || !tree.length) return null;
+        var dirs = [], names = [], i;
+        for (i = 0; i < tree.length; i++) {
+            if (tree[i].isDir && tree[i].name) dirs.push(tree[i]);
+            if (tree[i].name) names.push(tree[i].name);
+        }
+        if (dirs.length === 1) return kTidy(dirs[0].name);
+        if (!names.length) return null;
+        var p = kCommonPrefix(names);
+        if (p) return p;
+        return kDominant(names);
+    }
+
+    function kEntryLabel(tree, title) {
+        var t = String(title || '').trim();
+        var g = kGuess(tree);
+        if (g) return g;
+        return t ? kTidy(t) : '散文件';
+    }
+
+    /* ============================================================
+       六、TXT 清单 ↔ 分享链接（含密码就近配对）
+    ============================================================ */
+    var LINK_RE = /https?:\/\/[^\s<>"'`\u3000\uff0c\u3002\uff1b\u3001\uff09)\]\u3011]+/gi;
+    var PWD_LABEL_RE = /(?:\u5bc6\u7801|\u63d0\u53d6\u7801|\u8bbf\u95ee\u7801|\u53e3\u4ee4|pwd|passwd|password|code)\s*[:\uff1a=\s]*([0-9A-Za-z]{3,12})/gi;
+    var PWD_BARE_RE = /(?:^|[\s\u3000,\uff0c;\uff1b\u3001\uff08(])([0-9]{4})(?=$|[\s\u3000,\uff0c;\uff1b\u3001\uff09)])/g;
+
+    function trimTail(s) {
+        return String(s).replace(/[.,;:!?)\]}>'"\u3002\uff0c\uff1b\u3001\uff09\u3011\u300b\u300d]+$/, '');
+    }
+
+    function pwdCandidates(text) {
+        var out = [], m;
+        PWD_LABEL_RE.lastIndex = 0;
+        while ((m = PWD_LABEL_RE.exec(text))) {
+            out.push({ v: m[1], at: m.index, end: m.index + m[0].length });
+        }
+        PWD_BARE_RE.lastIndex = 0;
+        while ((m = PWD_BARE_RE.exec(text))) {
+            out.push({ v: m[1], at: m.index + (m[0].length - m[1].length), end: m.index + m[0].length });
+        }
+        return out;
+    }
+
+    /** 就近取密码：同行链接后 → 同行链接前 → 后 240 字 → 前 160 字 → 整段兜底 */
+    function pwdFor(text, pos, cands) {
+        if (!cands || !cands.length) return '';
+        var lineStart = text.lastIndexOf('\n', pos) + 1;
+        var lineEnd = text.indexOf('\n', pos);
+        if (lineEnd < 0) lineEnd = text.length;
+
+        var inLine = [];
+        for (var i = 0; i < cands.length; i++) {
+            if (cands[i].at >= lineStart && cands[i].end <= lineEnd) inLine.push(cands[i]);
+        }
+        var j;
+        for (j = 0; j < inLine.length; j++) if (inLine[j].at >= pos) return inLine[j].v;
+        for (j = inLine.length - 1; j >= 0; j--) if (inLine[j].end <= pos) return inLine[j].v;
+
+        for (j = 0; j < cands.length; j++) {
+            if (cands[j].at >= pos && cands[j].at - pos <= 240) return cands[j].v;
+        }
+        for (j = cands.length - 1; j >= 0; j--) {
+            if (cands[j].end <= pos && pos - cands[j].end <= 160) return cands[j].v;
+        }
+        return cands[0] ? cands[0].v : '';
+    }
+
+    function parseShareLinks(text, label) {
+        var out = [], seen = {}, m;
+        var cands = pwdCandidates(text);
+        LINK_RE.lastIndex = 0;
+        while ((m = LINK_RE.exec(text))) {
+            var url = trimTail(m[0]);
+            if (!/\/s\/[0-9A-Za-z]+/.test(url)) continue;
+            if (seen[url]) continue;
+            seen[url] = 1;
+            var pw = pwdFor(text, m.index, cands);
+            var q = url.match(/[?&](?:pwd|password|passwd|code)=([0-9A-Za-z]{2,10})/i);
+            if (q) pw = q[1];
+            out.push({ url: url, pwd: pw || '', label: label || '' });
+        }
+        return out;
+    }
+
+    function decodeText(buf) {
+        var encs = ['utf-8', 'gbk', 'gb18030', 'big5'];
+        for (var i = 0; i < encs.length; i++) {
+            try {
+                var td = new TextDecoder(encs[i], { fatal: false });
+                var s = td.decode(buf);
+                if (s && s.indexOf('\uFFFD') < 0) return s;
+                if (i === encs.length - 1) return s;
+            } catch (e) { }
+        }
+        return '';
+    }
+
+    /* ============================================================
+       七、同步入口
+    ============================================================ */
+    var SYNC = {
+        links: [],
+        busy: false,
+        at: 0,
+        info: '内置清单'
+    };
+
+    function syncTxt(force) {
+        if (SYNC.busy) return Promise.resolve(SYNC.links);
+        if (!force && SYNC.links.length && Date.now() - SYNC.at < 5 * 60 * 1000) return Promise.resolve(SYNC.links);
+        SYNC.busy = true;
+        SYNC.info = '正在读清单…';
+
+        var srcs = srcList();
+        var all = [];
+        var chain = Promise.resolve();
+
+        srcs.forEach(function (src) {
+            chain = chain.then(function () {
+                return openShare(src.url, '').then(function (sess) {
+                    return sess.walk(400, 6).then(function (tree) {
+                        var txts = tree.filter(function (e) {
+                            return !e.isDir && /\.txt$/i.test(e.name);
+                        });
+                        var seq = Promise.resolve();
+                        txts.forEach(function (t) {
+                            seq = seq.then(function () {
+                                return sess.rawText(t).then(function (text) {
+                                    var got = parseShareLinks(text, (t.name || '').replace(/\.txt$/i, ''));
+                                    all = all.concat(got);
+                                }).catch(function () { });
+                            });
+                        });
+                        return seq;
+                    });
+                }).catch(function (e) {
+                    if (e && e.needPwd) all.push({ url: src.url, pwd: '', label: src.label, isSource: true });
+                });
+            });
+        });
+
+        return chain.then(function () {
+            var seen = {}, uniq = [];
+            all.forEach(function (it) {
+                if (seen[it.url]) return;
+                seen[it.url] = 1;
+                uniq.push(it);
+            });
+            SYNC.links = uniq;
+            SYNC.at = Date.now();
+            SYNC.info = uniq.length ? ('清单 ' + uniq.length + ' 条') : '清单为空';
+            SYNC.busy = false;
+            return uniq;
+        }).catch(function () {
+            SYNC.busy = false;
+            SYNC.info = '清单读取失败';
+            return SYNC.links;
+        });
+    }
+
+    /* ============================================================
+       八、状态
+    ============================================================ */
+    var ST = {
+        shares: [],       // {i, url, name, session, media, total, pwd, locked, indexed}
+        cur: 0,
+        sel: {},
+        parsing: false,
+        renderGen: 0
+    };
+
+    function mediaOf(tree) {
+        return tree.filter(function (e) { return isImg(e) || isVid(e); });
+    }
+
+    function buildShares(startIndex, url, session, tree) {
+        var title = session.shareName || '';
+        var label = kEntryLabel(tree, title);
+        return [{
+            i: startIndex,
+            url: url,
+            name: (startIndex + 1) + '-' + label,
+            session: session,
+            media: mediaOf(tree),
+            total: tree.length,
+            locked: false
+        }];
+    }
+
+    function loadAll(onProgress) {
+        ST.parsing = true;
+        ST.shares = [];
+        ST.cur = 0;
+        ST.sel = {};
+
+        return syncTxt(true).then(function (links) {
+            if (!links.length) throw new Error('清单里没有可用链接');
+            var ok = 0, doneN = 0;
+            return poolMap(links, 4, function (link, idx) {
+                return openShare(link.url, link.pwd).then(function (sess) {
+                    return sess.walk(5000, 12).then(function (tree) {
+                        var built = buildShares(idx, link.url, sess, tree);
+                        built.forEach(function (s) {
+                            s.pwd = link.pwd || '';
+                            ST.shares.push(s);
+                        });
+                        ok++;
+                    });
+                }).catch(function (e) {
+                    if (e && e.needPwd) {
+                        ST.shares.push({
+                            i: idx,
+                            url: link.url,
+                            name: '\uD83D\uDD12 ' + (idx + 1) + '-' + (link.label || '分享'),
+                            session: null,
+                            media: [],
+                            total: 0,
+                            locked: true,
+                            pwd: link.pwd || ''
+                        });
+                    }
+                }).then(function () {
+                    doneN++;
+                    if (onProgress) {
+                        try { onProgress(doneN, links.length, ok); } catch (e) { }
+                    }
+                });
+            }).then(function () {
+                // 稳定按清单顺序排列
+                ST.shares.sort(function (a, b) { return (a.i - b.i) || 0; });
+                ST.parsing = false;
+                return { ok: ok, total: links.length };
+            });
+        }).catch(function (e) {
+            ST.parsing = false;
+            throw e;
+        });
+    }
+
+    /* ============================================================
+       九、缩略图：先 Cookie + <img>，失败走 GM 二进制
+    ============================================================ */
+    var TH = { urls: {}, order: [], limit: 260 };
+
+    function setShareCookie(sid, token) {
+        try {
+            var h = location.hostname || '';
+            var d = /(^|\.)5ddd\.com$/i.test(h) ? '; domain=.5ddd.com' : '';
+            document.cookie = sid + '=' + encodeURIComponent(token) + d + '; path=/; secure; SameSite=None';
+        } catch (e) { }
+    }
+
+    function thumbPush(key, url) {
+        if (TH.urls[key]) return;
+        TH.urls[key] = url;
+        TH.order.push(key);
+        while (TH.order.length > TH.limit) {
+            var k = TH.order.shift();
+            var u = TH.urls[k];
+            if (u && u.indexOf('blob:') === 0) { try { URL.revokeObjectURL(u); } catch (e) { } }
+            delete TH.urls[k];
+        }
+    }
+
+    function thumbHeaders(sess) {
+        return {
+            'Cookie': sess.sid + '=' + sess.token,
+            'Accept': 'image/*,*/*',
+            'Referer': sess.origin + '/s/' + sess.sid,
+            'user-agent': UA
+        };
+    }
+
+    /** 三级降级：<img> 直连 → GM 取缩略图 → GM 取原图 */
+    function loadThumb(img, sess, entry) {
+        var key = sess.sid + '|' + entry.fileId + '|' + entry.path;
+        var hit = TH.urls[key];
+        if (hit) { img.src = hit; return; }
+        if (img.__kqBusy) return;
+        img.__kqBusy = 1;
+
+        var direct = sess.thumbUrl(entry, 'medium');
+
+        function accept(blob) {
+            if (!blob || !blob.size) return false;
+            var u;
+            try { u = URL.createObjectURL(blob); } catch (e) { return false; }
+            thumbPush(key, u);
+            img.src = u;
+            img.classList.remove('kq-noimg');
+            return true;
+        }
+
+        function tryOriginal() {
+            if (!entry._dlP) {
+                entry._dlP = sess.downloadPath(entry, entry.name).catch(function () {
+                    entry._dlP = null;
+                    throw new Error('dl');
+                });
+            }
+            entry._dlP.then(function (u) {
+                return binGet(u, {
+                    'Cookie': sess.sid + '=' + sess.token,
+                    'Accept': 'image/*,*/*',
+                    'user-agent': UA
+                });
+            }).then(function (b) {
+                if (!accept(b)) throw new Error('no');
+            }).catch(function () {
+                img.classList.add('kq-noimg');
+            });
+        }
+
+        function tryGm() {
+            binGet(direct, thumbHeaders(sess)).then(function (b) {
+                if (accept(b)) return;
+                tryOriginal();
+            }).catch(tryOriginal);
+        }
+
+        img.onerror = function () {
+            img.onerror = null;
+            tryGm();
+        };
+        img.src = direct;
+    }
+
+    /* ============================================================
+       十、样式
+    ============================================================ */
+    var FONT = '-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif';
+
+    var CSS = '' +
+        '#__kqBtn{position:fixed;z-index:2147483400;right:16px;top:52%;padding:6px;display:flex;flex-direction:column;align-items:center;gap:3px;' +
+        'pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;font-family:' + FONT + ';}' +
+        '#__kqBtn .b{width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;' +
+        'background:linear-gradient(140deg,#c9a227 0%,#9d7b1e 55%,#7a5c16 100%);' +
+        'box-shadow:0 6px 18px rgba(120,95,20,.45),inset 0 1px 0 rgba(255,255,255,.22);' +
+        'border:1px solid rgba(255,255,255,.16);transition:transform .12s;}' +
+        '#__kqBtn:active .b{transform:scale(.93);}' +
+        '#__kqBtn .t{font:600 10px/1.15 ' + FONT + ';color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.55);white-space:nowrap;opacity:.95;}' +
+
+        '#__kqMask{position:fixed;inset:0;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .2s;z-index:2147483500;}' +
+        '#__kqMask.on{opacity:1;pointer-events:auto;}' +
+
+        '#__kqSheet{position:fixed;left:0;right:0;bottom:0;background:#14161c;color:#e9e6dd;border-radius:20px 20px 0 0;' +
+        'box-shadow:0 -8px 28px rgba(0,0,0,.55);transform:translateY(102%);transition:transform .26s cubic-bezier(.22,.9,.3,1);' +
+        'z-index:2147483501;height:82vh;max-height:82vh;display:flex;flex-direction:column;pointer-events:auto;font-family:' + FONT + ';' +
+        'padding-bottom:env(safe-area-inset-bottom,0px);}' +
+        '#__kqSheet.on{transform:translateY(0);}' +
+
+        '#__kqGrip{width:38px;height:4px;border-radius:2px;background:#3a3f4b;margin:9px auto 4px;flex:none;}' +
+        '#__kqHead{display:flex;align-items:center;gap:8px;padding:0 14px 8px;flex:none;}' +
+        '#__kqTitle{font-size:16.5px;font-weight:600;letter-spacing:.4px;flex:none;}' +
+        '#__kqMeta{font-size:11px;color:#8b8f9a;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+        '.kq-hb{width:30px;height:30px;border-radius:10px;border:none;background:#22262f;color:#cdd2dc;font-size:14px;' +
+        'display:flex;align-items:center;justify-content:center;flex:none;padding:0;}' +
+
+        '#__kqChips{display:flex;gap:7px;padding:0 12px 8px;overflow-x:auto;flex:none;scrollbar-width:none;}' +
+        '#__kqChips::-webkit-scrollbar{display:none;}' +
+        '.kq-chip{flex:none;padding:7px 11px;border-radius:10px;background:#1d2129;border:1px solid #272c36;color:#c9ced8;' +
+        'font-size:12.5px;white-space:nowrap;max-width:62vw;overflow:hidden;text-overflow:ellipsis;}' +
+        '.kq-chip.on{background:#2b2410;border-color:#c9a227;color:#f0d98c;}' +
+
+        '#__kqGrid{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 8px 8px;' +
+        'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;align-content:start;}' +
+
+        '.kq-cd{position:relative;width:100%;padding-top:100%;background:#1b1f27;border-radius:6px;overflow:hidden;}' +
+        '.kq-cd img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;background:#1b1f27;}' +
+        '.kq-cd img.kq-noimg{opacity:.25;}' +
+        '.kq-cd .kq-bd{position:absolute;left:0;right:0;bottom:0;height:22px;display:flex;align-items:center;' +
+        'justify-content:space-between;padding:0 5px;font-size:10px;color:#eae6da;' +
+        'background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.68));pointer-events:none;}' +
+        '.kq-cd .kq-vp{color:#ffd479;font-size:11px;line-height:1;}' +
+        '.kq-cd .kq-ck{position:absolute;left:5px;top:5px;width:19px;height:19px;border-radius:50%;' +
+        'border:1.6px solid rgba(255,255,255,.75);background:rgba(0,0,0,.28);box-sizing:border-box;}' +
+        '.kq-cd.sel .kq-ck{background:#c9a227;border-color:#c9a227;}' +
+        '.kq-cd.sel .kq-ck:after{content:"";position:absolute;left:5.5px;top:2.5px;width:5px;height:9px;' +
+        'border:2px solid #14161c;border-top:0;border-left:0;transform:rotate(42deg);}' +
+        '.kq-cd.sel{outline:2px solid #c9a227;outline-offset:-2px;}' +
+
+        '#__kqEmpty{grid-column:1/-1;padding:34px 18px;text-align:center;color:#8b8f9a;font-size:13px;line-height:1.7;}' +
+
+        '#__kqBar{flex:none;display:flex;gap:8px;padding:8px 12px 10px;border-top:1px solid #22262f;background:#14161c;}' +
+        '#__kqBar button{flex:1;padding:11px 4px;border-radius:11px;border:none;background:#232833;color:#e2e6ee;' +
+        'font-size:13px;font-family:' + FONT + ';}' +
+        '#__kqBar button:active{background:#2c3341;}' +
+        '#__kqBar button.pri{background:linear-gradient(140deg,#c9a227,#9d7b1e);color:#191307;font-weight:600;}' +
+        '#__kqBar button:disabled{opacity:.42;}' +
+
+        '#__kqSet{padding:2px 16px 14px;overflow-y:auto;}' +
+        '#__kqBody[data-mode="set"]{display:block!important;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 16px 14px;}' +
+        '.kq-row{margin-bottom:14px;}' +
+        '.kq-lab{font-size:12px;color:#8b8f9a;margin-bottom:6px;}' +
+        '.kq-in{width:100%;box-sizing:border-box;padding:10px 11px;border-radius:10px;border:1px solid #2b303b;' +
+        'background:#1b1f27;color:#e9e6dd;font-size:13px;font-family:' + FONT + ';}' +
+        '.kq-btn{width:100%;padding:11px;border-radius:10px;border:1px solid #2b303b;background:#232833;' +
+        'color:#e2e6ee;font-size:13px;font-family:' + FONT + ';margin-top:8px;}' +
+        '.kq-note{font-size:11.5px;color:#7d828d;line-height:1.7;margin-top:6px;}' +
+
+        '#__kqView{position:fixed;inset:0;background:#000;z-index:2147483600;display:flex;align-items:center;justify-content:center;' +
+        'touch-action:none;font-family:' + FONT + ';}' +
+        '#__kqView img{max-width:100%;max-height:100%;object-fit:contain;display:block;}' +
+        '#__kqView video{max-width:100%;max-height:100%;background:#000;}' +
+        '#__kqVTop{position:absolute;left:0;right:0;top:0;padding:calc(8px + env(safe-area-inset-top,0px)) 14px 14px;' +
+        'display:flex;align-items:center;gap:10px;color:#e9e6dd;font-size:12px;' +
+        'background:linear-gradient(180deg,rgba(0,0,0,.72),rgba(0,0,0,0));z-index:2;}' +
+        '#__kqVTop .kq-vx{flex:none;width:30px;height:30px;border-radius:10px;background:rgba(40,44,52,.9);' +
+        'display:flex;align-items:center;justify-content:center;font-size:15px;color:#d8dde5;}' +
+        '#__kqVTop .kq-vn{flex:1;min-width:0;text-align:center;color:#cfd4dd;}' +
+        '#__kqVBot{position:absolute;left:0;right:0;bottom:0;padding:12px 14px calc(14px + env(safe-area-inset-bottom,0px));' +
+        'display:flex;gap:8px;justify-content:center;background:linear-gradient(0deg,rgba(0,0,0,.7),rgba(0,0,0,0));z-index:2;}' +
+        '#__kqVBot button{padding:9px 16px;border-radius:10px;border:1px solid rgba(255,255,255,.18);' +
+        'background:rgba(30,34,41,.86);color:#e6e9ef;font-size:12.5px;font-family:' + FONT + ';}' +
+        '#__kqVHint{position:absolute;color:#9aa0aa;font-size:13px;}';
+
+    function injectCss() {
+        if (document.getElementById('__kqStyle')) return;
+        var st = document.createElement('style');
+        st.id = '__kqStyle';
+        st.textContent = CSS;
+        (document.head || document.documentElement).appendChild(st);
+    }
+
+    /* ============================================================
+       十一、面板
+    ============================================================ */
+    var IE = null; // IntersectionObserver
+
+    function showToast(msg) {
+        try {
+            var d = document.createElement('div');
+            d.textContent = msg;
+            d.style.cssText = 'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);z-index:2147483640;' +
+                'background:rgba(20,22,28,.95);color:#f2efe6;padding:10px 16px;border-radius:10px;font:13px/1.4 ' + FONT + ';' +
+                'max-width:78vw;text-align:center;box-shadow:0 6px 22px rgba(0,0,0,.45);';
+            document.body.appendChild(d);
+            setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 2100);
+        } catch (e) { }
+    }
+
+    function currentShare() {
+        return ST.shares[ST.cur] || null;
+    }
+
+    function renderChips() {
+        var box = document.getElementById('__kqChips');
+        if (!box) return;
+        var html = '';
+        for (var i = 0; i < ST.shares.length; i++) {
+            var s = ST.shares[i];
+            var label = s.locked ? s.name : (s.name + ' · ' + s.media.length);
+            html += '<div class="kq-chip' + (i === ST.cur ? ' on' : '') + '" data-i="' + i + '">' + esc(label) + '</div>';
+        }
+        box.innerHTML = html || '<div class="kq-chip">暂无分享</div>';
+        var act = box.querySelector('.kq-chip.on');
+        if (act && act.scrollIntoView) {
+            try { act.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { }
+        }
+    }
+
+    function renderGrid() {
+        var grid = document.getElementById('__kqGrid');
+        if (!grid) return;
+        var s = currentShare();
+        var gen = ++ST.renderGen;
+
+        if (IE) { try { IE.disconnect(); } catch (e) { } }
+        IE = ('IntersectionObserver' in window) ? new IntersectionObserver(function (es) {
+            es.forEach(function (en) {
+                if (!en.isIntersecting) return;
+                IE.unobserve(en.target);
+                var card = en.target;
+                var im = card.querySelector ? card.querySelector('img') : null;
+                if (im && im.__kqSess) loadThumb(im, im.__kqSess, im.__kqEntry);
+            });
+        }, { root: grid, rootMargin: '360px 0px' }) : null;
+
+        if (!s) {
+            grid.innerHTML = '<div id="__kqEmpty">还没有内容</div>';
+            return;
+        }
+        if (s.locked) {
+            grid.innerHTML = '<div id="__kqEmpty">\uD83D\uDD12 这个分享需要密码<br>点一下这里输入密码打开</div>';
+            var em = document.getElementById('__kqEmpty');
+            em.onclick = function () { unlockShare(ST.cur); };
+            return;
+        }
+        if (!s.media.length) {
+            grid.innerHTML = '<div id="__kqEmpty">这个分享里没有图片或视频<br>' +
+                '<span style="font-size:11.5px;color:#6f747e">共 ' + s.total + ' 个文件，可能是文档或压缩包</span></div>';
+            return;
+        }
+
+        var sIdx = ST.shares.indexOf(s);
+        var showName = lsGet(K_SHOWNAME, '0') === '1';
+        var end = Math.min(s.media.length, GRID_PAGE);
+        var html = '', i;
+        for (i = 0; i < end; i++) html += cardHtml(sIdx, s.media[i], i, showName);
+        grid.innerHTML = html;
+
+        if (!grid.__kqScroll) {
+            grid.__kqScroll = true;
+            grid.addEventListener('scroll', function () {
+                var g = document.getElementById('__kqGrid');
+                if (!g) return;
+                if (g.scrollTop + g.clientHeight > g.scrollHeight - 800) appendGrid();
+            }, { passive: true });
+        }
+
+        bindCards(grid, s, 0, end);
+
+        if (gen !== ST.renderGen) return;
+        updateBar();
+    }
+
+    var GRID_PAGE = 240;
+
+    function cardHtml(sIdx, e, idx, showName) {
+        var key = sIdx + '|' + e.path;
+        var sel = ST.sel[key] ? ' sel' : '';
+        var leftTxt = showName ? esc(String(e.name || '').slice(0, 18)) : (e.size ? bytesOf(e.size) : '');
+        return '<div class="kq-cd' + sel + '" data-k="' + esc(key) + '" data-x="' + idx + '">' +
+            '<img loading="lazy" decoding="async" alt="">' +
+            '<div class="kq-ck" data-ck="1"></div>' +
+            '<div class="kq-bd"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:72%">' +
+            leftTxt + '</span>' +
+            (isVid(e) ? '<span class="kq-vp">\u25B6</span>' : '') + '</div></div>';
+    }
+
+    function bindCards(grid, s, from, to) {
+        var cards = grid.querySelectorAll('.kq-cd');
+        var i;
+        for (i = from; i < to && i < cards.length; i++) {
+            var card = cards[i];
+            var idx = parseInt(card.getAttribute('data-x'), 10);
+            var entry = s.media[idx];
+            if (!entry) continue;
+            var img = card.querySelector('img');
+            img.__kqSess = s.session;
+            img.__kqEntry = entry;
+            if (IE) IE.observe(card);
+            else loadThumb(img, s.session, entry);
+        }
+    }
+
+    /** 滚到底部再追加一批，避免一次塞进几千个节点 */
+    function appendGrid() {
+        var s = currentShare();
+        if (!s || s.locked || !s.media.length) return;
+        var grid = document.getElementById('__kqGrid');
+        if (!grid) return;
+        var shown = grid.querySelectorAll('.kq-cd').length;
+        if (shown >= s.media.length) return;
+        var sIdx = ST.shares.indexOf(s);
+        var showName = lsGet(K_SHOWNAME, '0') === '1';
+        var end = Math.min(shown + GRID_PAGE, s.media.length);
+        var html = '', i;
+        for (i = shown; i < end; i++) html += cardHtml(sIdx, s.media[i], i, showName);
+        grid.insertAdjacentHTML('beforeend', html);
+        bindCards(grid, s, shown, end);
+    }
+
+    function toggleSel(key, card) {
+        if (ST.sel[key]) delete ST.sel[key];
+        else ST.sel[key] = 1;
+        if (card) card.classList.toggle('sel', !!ST.sel[key]);
+        updateBar();
+    }
+
+    function selCount() {
+        var n = 0;
+        for (var k in ST.sel) if (ST.sel[k]) n++;
+        return n;
+    }
+
+    function updateBar() {
+        var b = document.getElementById('__kqSel');
+        var d = document.getElementById('__kqDl');
+        var a = document.getElementById('__kqAll');
+        if (!b || !d || !a) return;
+        var s = currentShare();
+        var n = selCount();
+        var has = !!(s && !s.locked && s.media.length);
+        b.disabled = !has;
+        a.disabled = !has;
+        d.disabled = !has || n === 0;
+        b.textContent = '全选';
+        d.textContent = n ? ('下载 ' + n) : '下载';
+        a.textContent = '全部下载';
+    }
+
+    function selectAll() {
+        var s = currentShare();
+        if (!s || s.locked) return;
+        var all = s.media.length;
+        if (selCount() >= all) {
+            ST.sel = {};
+        } else {
+            ST.sel = {};
+            var sIdx = ST.shares.indexOf(s);
+            for (var i = 0; i < all; i++) ST.sel[sIdx + '|' + s.media[i].path] = 1;
+        }
+        var cards = document.querySelectorAll('#__kqGrid .kq-cd');
+        for (var j = 0; j < cards.length; j++) {
+            cards[j].classList.toggle('sel', !!ST.sel[cards[j].getAttribute('data-k')]);
+        }
+        updateBar();
+    }
+
+    /* ---------- 下载 ---------- */
+    var DL = { busy: false };
+
+    function entryOfKey(key) {
+        var parts = String(key).split('|');
+        var sidx = parseInt(parts[0], 10);
+        var path = parts.slice(1).join('|');
+        var s = ST.shares[sidx];
+        if (!s || !s.session) return null;
+        for (var i = 0; i < s.media.length; i++) if (s.media[i].path === path) return { s: s, e: s.media[i] };
+        return null;
+    }
+
+    function triggerDownload(url, name) {
+        try {
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = name || '';
+            a.rel = 'noopener';
+            a.target = '_blank';
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); }, 1500);
+        } catch (e) { }
+    }
+
+    var DL_MAX = 60;
+
+    function downloadEntries(items, label) {
+        if (DL.busy) { showToast('正在准备上一批'); return; }
+        if (!items.length) { showToast('还没选文件'); return; }
+        if (items.length > DL_MAX) {
+            items = items.slice(0, DL_MAX);
+            showToast('一次最多 ' + DL_MAX + ' 个，已取前 ' + DL_MAX + ' 个');
+        }
+        DL.busy = true;
+        showToast('准备 ' + items.length + ' 个文件…');
+        var i = 0;
+        function next() {
+            if (i >= items.length) {
+                DL.busy = false;
+                showToast('已交给下载器 ' + items.length + ' 个');
+                return;
+            }
+            var it = items[i++];
+            it.s.downloadPath(it.e, it.e.name).then(function (u) {
+                triggerDownload(u, it.e.name);
+            }).catch(function () {
+                showToast('「' + (i) + '」取地址失败');
+            }).then(function () {
+                setTimeout(next, 900);
+            });
+        }
+        next();
+    }
+
+    function downloadSelected() {
+        var keys = [];
+        for (var k in ST.sel) if (ST.sel[k]) keys.push(k);
+        var items = [];
+        keys.forEach(function (k) {
+            var it = entryOfKey(k);
+            if (it) items.push(it);
+        });
+        downloadEntries(items, '选中');
+    }
+
+    function downloadAll() {
+        var s = currentShare();
+        if (!s || s.locked) return;
+        var items = s.media.map(function (e) { return { s: s, e: e }; });
+        downloadEntries(items, '全部');
+    }
+
+    /* ---------- 解锁 ---------- */
+    function askPassword() {
+        return new Promise(function (resolve) {
+            var mask = document.createElement('div');
+            mask.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:2147483620;' +
+                'display:flex;align-items:center;justify-content:center;padding:24px;';
+            var box = document.createElement('div');
+            box.style.cssText = 'width:100%;max-width:320px;background:#181b22;border-radius:14px;padding:16px;' +
+                'color:#e9e6dd;font:13px/1.5 ' + FONT + ';';
+            box.innerHTML = '<div style="font-size:14px;font-weight:600;margin-bottom:10px">输入分享密码</div>' +
+                '<input id="kqpw" type="text" autocomplete="off" style="width:100%;box-sizing:border-box;padding:10px;' +
+                'border-radius:9px;border:1px solid #2b303b;background:#1b1f27;color:#e9e6dd;font-size:14px">' +
+                '<div style="display:flex;gap:8px;margin-top:12px">' +
+                '<button id="kqpc" style="flex:1;padding:10px;border-radius:9px;border:1px solid #2b303b;' +
+                'background:#232833;color:#dfe3ea;font-size:13px">取消</button>' +
+                '<button id="kqpo" style="flex:1;padding:10px;border-radius:9px;border:none;' +
+                'background:linear-gradient(140deg,#c9a227,#9d7b1e);color:#191307;font-weight:600;font-size:13px">确定</button></div>';
+            mask.appendChild(box);
+            document.body.appendChild(mask);
+            var inp = box.querySelector('#kqpw');
+            function done(v) {
+                if (mask.parentNode) mask.parentNode.removeChild(mask);
+                resolve(v);
+            }
+            box.querySelector('#kqpc').onclick = function () { done(null); };
+            box.querySelector('#kqpo').onclick = function () { done((inp.value || '').trim() || null); };
+            setTimeout(function () { try { inp.focus(); } catch (e) { } }, 80);
+        });
+    }
+
+    function unlockShare(pos) {
+        var s = ST.shares[pos];
+        if (!s || !s.locked) return;
+        askPassword().then(function (pw) {
+            if (!pw) return;
+            showToast('正在打开…');
+            openShare(s.url, pw).then(function (sess) {
+                return sess.walk(5000, 12).then(function (tree) {
+                    var built = buildShares(s.i, s.url, sess, tree);
+                    built.forEach(function (b) { b.pwd = pw; });
+                    ST.shares.splice(pos, 1);
+                    for (var i = 0; i < built.length; i++) ST.shares.splice(pos + i, 0, built[i]);
+                    ST.cur = pos;
+                    renderChips();
+                    renderGrid();
+                    showToast('已打开');
+                });
+            }).catch(function () {
+                showToast('密码不对，或链接已失效');
+            });
+        });
+    }
+
+    /* ---------- 查看器 ---------- */
+    var VW = { list: [], idx: 0, gen: 0 };
+
+    function openViewer(list, idx) {
+        VW.list = list;
+        VW.idx = idx;
+        if (document.getElementById('__kqView')) return;
+
+        var root = document.createElement('div');
+        root.id = '__kqView';
+        root.innerHTML = '<div id="__kqVTop"><div class="kq-vx" id="__kqVx">\u2715</div>' +
+            '<div class="kq-vn" id="__kqVn"></div><div class="kq-vx" id="__kqVd">\u2913</div></div>' +
+            '<div id="__kqVHint">加载中…</div>' +
+            '<div id="__kqVBot"><button id="__kqVdl">下载</button></div>';
+        document.body.appendChild(root);
+        root.querySelector('#__kqVx').onclick = closeViewer;
+        root.querySelector('#__kqVd').onclick = function () {
+            var it = VW.list[VW.idx];
+            if (!it) return;
+            it.s.downloadPath(it.e, it.e.name).then(function (u) { triggerDownload(u, it.e.name); })
+                .catch(function () { showToast('取下载地址失败'); });
+        };
+        root.querySelector('#__kqVdl').onclick = root.querySelector('#__kqVd').onclick;
+
+        bindViewerGestures(root);
+        showViewerAt(idx);
+    }
+
+    function closeViewer() {
+        var r = document.getElementById('__kqView');
+        if (r && r.parentNode) r.parentNode.removeChild(r);
+        VW.list = [];
+    }
+
+    function showViewerAt(idx) {
+        var root = document.getElementById('__kqView');
+        if (!root) return;
+        if (idx < 0 || idx >= VW.list.length) return;
+        VW.idx = idx;
+        var it = VW.list[idx];
+        var gen = ++VW.gen;
+
+        var old = root.querySelector('img, video');
+        if (old && old.parentNode) old.parentNode.removeChild(old);
+        var hint = root.querySelector('#__kqVHint');
+        hint.style.display = 'block';
+        hint.textContent = '加载中…';
+        root.querySelector('#__kqVn').textContent = (idx + 1) + ' / ' + VW.list.length +
+            (it.e.size ? '  ·  ' + bytesOf(it.e.size) : '');
+
+        if (isVid(it.e)) {
+            loadVideo(it, gen, root, hint);
+        } else {
+            loadImage(it, gen, root, hint);
+        }
+    }
+
+    function loadImage(it, gen, root, hint) {
+        it.s.downloadPath(it.e, it.e.name).then(function (u) {
+            return binGet(u, {
+                'Cookie': it.s.sid + '=' + it.s.token,
+                'Accept': 'image/*,*/*',
+                'user-agent': UA
+            });
+        }).then(function (blob) {
+            if (gen !== VW.gen) return;
+            if (!blob || !blob.size) {
+                hint.textContent = '这张图取不到，可以点右上角下载';
+                return;
+            }
+            var url;
+            try { url = URL.createObjectURL(blob); } catch (e) { hint.textContent = '浏览器不支持预览'; return; }
+            var img = document.createElement('img');
+            img.src = url;
+            img.onload = function () { if (gen === VW.gen) hint.style.display = 'none'; };
+            img.onerror = function () { if (gen === VW.gen) hint.textContent = '这个格式浏览器解不了'; };
+            root.appendChild(img);
+            setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) { } }, 120000);
+        }).catch(function () {
+            if (gen === VW.gen) hint.textContent = '加载失败';
+        });
+    }
+
+    function loadVideo(it, gen, root, hint) {
+        it.s.downloadPath(it.e, it.e.name).then(function (u) {
+            if (gen !== VW.gen) return;
+            var v = document.createElement('video');
+            v.src = u;
+            v.controls = true;
+            v.playsInline = true;
+            v.setAttribute('webkit-playsinline', 'true');
+            v.setAttribute('x5-playsinline', 'true');
+            v.preload = 'metadata';
+            v.onloadedmetadata = function () { if (gen === VW.gen) hint.style.display = 'none'; };
+
+            var triedBlob = false;
+            v.onerror = function () {
+                if (gen !== VW.gen || triedBlob) return;
+                triedBlob = true;
+                if (it.e.size && it.e.size > 80 * 1024 * 1024) {
+                    hint.textContent = '文件较大，建议点下方下载后用播放器看';
+                    return;
+                }
+                hint.textContent = '正在缓冲…';
+                binGet(u, {
+                    'Cookie': it.s.sid + '=' + it.s.token,
+                    'user-agent': UA
+                }).then(function (b) {
+                    if (gen !== VW.gen) return;
+                    if (!b || !b.size) { hint.textContent = '播不了，点下方下载'; return; }
+                    var bu;
+                    try { bu = URL.createObjectURL(b); } catch (e) { hint.textContent = '播不了，点下方下载'; return; }
+                    v.src = bu;
+                    try { v.load(); v.play(); } catch (e) { }
+                });
+            };
+
+            root.appendChild(v);
+            setTimeout(function () {
+                if (gen === VW.gen) { try { v.play(); } catch (e) { } }
+            }, 300);
+        }).catch(function () {
+            if (gen === VW.gen) hint.textContent = '取视频地址失败';
+        });
+    }
+
+    function bindViewerGestures(root) {
+        var sx = 0, sy = 0, st = 0, moved = false;
+        root.addEventListener('touchstart', function (e) {
+            var t = e.touches[0];
+            sx = t.clientX; sy = t.clientY; st = Date.now(); moved = false;
+        }, { passive: true });
+        root.addEventListener('touchmove', function (e) {
+            var t = e.touches[0];
+            if (Math.abs(t.clientY - sy) > 14 || Math.abs(t.clientX - sx) > 14) moved = true;
+        }, { passive: true });
+        root.addEventListener('touchend', function (e) {
+            if (!moved) return;
+            var t = e.changedTouches[0];
+            var dx = t.clientX - sx, dy = t.clientY - sy, dt = Date.now() - st;
+            if (dt > 900) return;
+            if (Math.abs(dy) > 70 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+                showViewerAt(VW.idx + (dy < 0 ? 1 : -1));
+            } else if (Math.abs(dx) > 90 && Math.abs(dx) > Math.abs(dy) * 1.3 && dx < 0) {
+                closeViewer();
+            }
+        }, { passive: true });
+    }
+
+    /* ---------- 设置 ---------- */
+    function renderSettings() {
+        var body = document.getElementById('__kqBody');
+        if (!body) return;
+        var manual = [];
+        try { manual = JSON.parse(lsGet(K_MANUAL, '[]')) || []; } catch (e) { manual = []; }
+        var mHtml = '';
+        if (manual.length) {
+            mHtml = manual.map(function (m, i) {
+                return '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">' +
+                    '<div style="flex:1;min-width:0;font-size:12px;color:#b9bec8;word-break:break-all">' +
+                    esc(m.name || ('手动 ' + (i + 1))) + '<br><span style="color:#6f747e;font-size:11px">' + esc(m.url) + '</span></div>' +
+                    '<button class="kq-hb" data-del="' + i + '" style="background:#3a2426;color:#e0806a">\u2715</button></div>';
+            }).join('');
+        } else {
+            mHtml = '<div class="kq-note">还没有手动添加的分享</div>';
+        }
+
+        body.innerHTML =
+            '<div class="kq-row"><div class="kq-lab">TXT 清单分享地址（自动读取里面的分享链接）</div>' +
+            '<input class="kq-in" id="kqSrcIn" value="' + esc(lsGet(K_SRC, DEFAULT_SRC)) + '">' +
+            '<button class="kq-btn" id="kqSrcSave">保存并重新同步</button>' +
+            '<div class="kq-note">清单里的 .txt 会被逐个读出，按「名称|链接」或纯链接解析，密码按就近规则配对。密码不会保存。</div></div>' +
+
+            '<div class="kq-row"><div class="kq-lab">追加单个分享</div>' +
+            '<input class="kq-in" id="kqAddIn" placeholder="https://5ddd.com/xxx/s/xxxx">' +
+            '<button class="kq-btn" id="kqAddSave">添加</button>' +
+            '<div style="margin-top:10px">' + mHtml + '</div></div>' +
+
+            '<div class="kq-row"><div class="kq-lab">显示</div>' +
+            '<div style="display:flex;align-items:center;gap:10px;padding:10px 11px;background:#1b1f27;border-radius:10px">' +
+            '<span style="flex:1;font-size:13px">卡片显示文件名</span>' +
+            '<input type="checkbox" id="kqShowName" style="width:20px;height:20px"' +
+            (lsGet(K_SHOWNAME, '0') === '1' ? ' checked' : '') + '></div>' +
+            '<div class="kq-note">默认不显示文件名，只留缩略图和大小，和 App 版一致。</div></div>' +
+
+            '<div class="kq-row"><div class="kq-lab">缓存</div>' +
+            '<button class="kq-btn" id="kqClearThumb">清空缩略图缓存</button></div>' +
+
+            '<div class="kq-note" style="text-align:center;color:#5f646e">快乐源泉 ' + VERSION + '</div>';
+
+        body.querySelector('#kqSrcSave').onclick = function () {
+            var v = (body.querySelector('#kqSrcIn').value || '').trim();
+            if (!v) { showToast('地址不能为空'); return; }
+            lsSet(K_SRC, v);
+            showToast('已保存，重新同步中');
+            resync();
+        };
+        body.querySelector('#kqAddSave').onclick = function () {
+            var v = (body.querySelector('#kqAddIn').value || '').trim();
+            if (!/\/s\/[0-9A-Za-z]+/.test(v)) { showToast('不是飞牛分享链接'); return; }
+            var arr = [];
+            try { arr = JSON.parse(lsGet(K_MANUAL, '[]')) || []; } catch (e) { arr = []; }
+            for (var i = 0; i < arr.length; i++) if (arr[i].url === v) { showToast('已经加过了'); return; }
+            arr.push({ url: v, name: '' });
+            lsSet(K_MANUAL, JSON.stringify(arr));
+            showToast('已添加，重新同步中');
+            resync();
+        };
+        var delBtns = body.querySelectorAll('[data-del]');
+        for (var i = 0; i < delBtns.length; i++) {
+            delBtns[i].onclick = function () {
+                var idx = parseInt(this.getAttribute('data-del'), 10);
+                var arr = [];
+                try { arr = JSON.parse(lsGet(K_MANUAL, '[]')) || []; } catch (e) { arr = []; }
+                arr.splice(idx, 1);
+                lsSet(K_MANUAL, JSON.stringify(arr));
+                renderSettings();
+                resync();
+            };
+        }
+        body.querySelector('#kqShowName').onchange = function () {
+            lsSet(K_SHOWNAME, this.checked ? '1' : '0');
+            renderGrid();
+        };
+        body.querySelector('#kqClearThumb').onclick = function () {
+            for (var k in TH.urls) {
+                var u = TH.urls[k];
+                if (u && u.indexOf('blob:') === 0) { try { URL.revokeObjectURL(u); } catch (e) { } }
+            }
+            TH.urls = {}; TH.order = [];
+            showToast('已清空');
+            renderGrid();
+        };
+    }
+
+    /* ---------- 主面板 ---------- */
+    function openPanel() {
+        if (document.getElementById('__kqMask')) return;
+        injectCss();
+
+        var mask = document.createElement('div');
+        mask.id = '__kqMask';
+
+        var sheet = document.createElement('div');
+        sheet.id = '__kqSheet';
+        sheet.innerHTML =
+            '<div id="__kqGrip"></div>' +
+            '<div id="__kqHead"><div id="__kqTitle">快乐源泉</div>' +
+            '<div id="__kqMeta"></div>' +
+            '<button class="kq-hb" id="__kqSetBtn">\u2699</button>' +
+            '<button class="kq-hb" id="__kqClose">\u2715</button></div>' +
+            '<div id="__kqChips"></div>' +
+            '<div id="__kqBody" style="flex:1;min-height:0;display:flex;flex-direction:column">' +
+            '<div id="__kqGrid"></div>' +
+            '</div>' +
+            '<div id="__kqBar"><button id="__kqSel">全选</button>' +
+            '<button id="__kqDl" class="pri">下载</button>' +
+            '<button id="__kqAll">全部下载</button></div>';
+
+        mask.appendChild(sheet);
+        document.body.appendChild(mask);
+
+        function close() {
+            sheet.classList.remove('on');
+            mask.classList.remove('on');
+            setTimeout(function () { if (mask.parentNode) mask.parentNode.removeChild(mask); }, 300);
+        }
+        mask.addEventListener('click', function (e) { if (e.target === mask) close(); });
+        sheet.querySelector('#__kqClose').onclick = close;
+
+        sheet.querySelector('#__kqSetBtn').onclick = function () {
+            var body = document.getElementById('__kqBody');
+            if (body.getAttribute('data-mode') === 'set') {
+                body.removeAttribute('data-mode');
+                body.innerHTML = '<div id="__kqGrid"></div>';
+                renderGrid();
+            } else {
+                body.setAttribute('data-mode', 'set');
+                renderSettings();
+            }
+        };
+
+        sheet.querySelector('#__kqChips').onclick = function (e) {
+            var t = e.target;
+            var chip = t.closest ? t.closest('.kq-chip') : null;
+            if (!chip) return;
+            var i = parseInt(chip.getAttribute('data-i'), 10);
+            if (isNaN(i) || i === ST.cur) return;
+            ST.cur = i;
+            ST.sel = {};
+            renderChips();
+            renderGrid();
+        };
+
+        function upTo(el, sel) {
+            var n = el;
+            while (n && n.nodeType === 1) {
+                if (n.matches && n.matches(sel)) return n;
+                n = n.parentNode;
+            }
+            return null;
+        }
+
+        function onGridTap(e) {
+            var t = e.target;
+            var card = upTo(t, '.kq-cd');
+            if (!card) return;
+            var key = card.getAttribute('data-k');
+            if (t.getAttribute && t.getAttribute('data-ck')) { toggleSel(key, card); return; }
+            var s = currentShare();
+            if (!s) return;
+            var idx = parseInt(card.getAttribute('data-x'), 10);
+            if (isNaN(idx) || !s.media[idx]) return;
+            var list = s.media.map(function (e2) { return { s: s, e: e2 }; });
+            openViewer(list, idx);
+        }
+        sheet.querySelector('#__kqBody').addEventListener('click', onGridTap);
+
+        sheet.querySelector('#__kqSel').onclick = selectAll;
+        sheet.querySelector('#__kqDl').onclick = downloadSelected;
+        sheet.querySelector('#__kqAll').onclick = downloadAll;
+
+        mask.offsetHeight;
+        mask.classList.add('on');
+        sheet.classList.add('on');
+
+        renderChips();
+        renderGrid();
+        setMeta('就绪');
+
+        if (!ST.shares.length) resync();
+    }
+
+    function setMeta(t) {
+        var m = document.getElementById('__kqMeta');
+        if (m) m.textContent = t;
+    }
+
+    function resync() {
+        var body = document.getElementById('__kqBody');
+        if (body && body.getAttribute('data-mode') === 'set') {
+            body.removeAttribute('data-mode');
+            body.innerHTML = '<div id="__kqGrid"></div>';
+        }
+        var grid = document.getElementById('__kqGrid');
+        if (grid) grid.innerHTML = '<div id="__kqEmpty">正在同步清单…</div>';
+        ST.shares = [];
+        ST.cur = 0;
+        ST.sel = {};
+        renderChips();
+
+        loadAll(function (i, n, ok) {
+            setMeta('同步 ' + i + '/' + n + ' · 成功 ' + ok);
+        }).then(function (r) {
+            setMeta('完成 · ' + ST.shares.length + ' 个分享');
+            applyCookies();
+            renderChips();
+            renderGrid();
+            if (!ST.shares.length) showToast('没有解析到可用分享');
+        }).catch(function (e) {
+            setMeta('同步失败');
+            var g = document.getElementById('__kqGrid');
+            if (g) {
+                g.innerHTML = '<div id="__kqEmpty">同步失败：' + esc(e && e.message ? e.message : '未知错误') +
+                    '<br><span style="font-size:11.5px;color:#6f747e">点这里重试</span></div>';
+                var em = document.getElementById('__kqEmpty');
+                if (em) em.onclick = resync;
+            }
+        });
+    }
+
+    function applyCookies() {
+        for (var i = 0; i < ST.shares.length; i++) {
+            var s = ST.shares[i];
+            if (s.session && s.session.token) setShareCookie(s.session.sid, s.session.token);
+        }
+    }
+
+    function togglePanel() {
+        var mask = document.getElementById('__kqMask');
+        if (mask) {
+            var sheet = document.getElementById('__kqSheet');
+            mask.classList.remove('on');
+            if (sheet) sheet.classList.remove('on');
+            setTimeout(function () { if (mask.parentNode) mask.parentNode.removeChild(mask); }, 300);
+            return;
+        }
+        openPanel();
+    }
+
+    /* ============================================================
+       十二、悬浮球
+    ============================================================ */
+    var ICON = '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="1.9" ' +
+        'stroke-linecap="round" stroke-linejoin="round">' +
+        '<rect x="3.2" y="3.2" width="7.4" height="7.4" rx="1.6"></rect>' +
+        '<rect x="13.4" y="3.2" width="7.4" height="7.4" rx="1.6"></rect>' +
+        '<rect x="3.2" y="13.4" width="7.4" height="7.4" rx="1.6"></rect>' +
+        '<path d="M13.4 17.1h7.4M17.1 13.4v7.4"></path></svg>';
+
+    function mount() {
+        if (!document.body || document.getElementById('__kqBtn')) return;
+        injectCss();
+
+        var wrap = document.createElement('div');
+        wrap.id = '__kqBtn';
+        wrap.innerHTML = '<div class="b">' + ICON + '</div><div class="t">快乐源泉</div>';
+
+        var pos = null;
+        try { pos = JSON.parse(lsGet(K_POS, 'null')); } catch (e) { pos = null; }
+        if (pos && typeof pos.t === 'number') {
+            wrap.style.top = pos.t + 'px';
+            wrap.style.left = pos.l + 'px';
+            wrap.style.right = 'auto';
+        }
+        document.body.appendChild(wrap);
+
+        var start = null, moved = false, lastToggle = 0;
+
+        function toggleQuiet() {
+            var now = Date.now();
+            if (now - lastToggle < 350) return;
+            lastToggle = now;
+            togglePanel();
+        }
+
+        function onDown(x, y) {
+            var r = wrap.getBoundingClientRect();
+            start = { x: x, y: y, l: r.left, t: r.top };
+            moved = false;
+        }
+        function onMove(x, y) {
+            if (!start) return;
+            var dx = x - start.x, dy = y - start.y;
+            if (!moved && Math.abs(dx) + Math.abs(dy) > 18) moved = true;
+            if (!moved) return;
+            var L = Math.max(0, Math.min(start.l + dx, (document.documentElement.clientWidth || 360) - 66));
+            var T = Math.max(0, Math.min(start.t + dy, (document.documentElement.clientHeight || 640) - 84));
+            wrap.style.left = L + 'px';
+            wrap.style.top = T + 'px';
+            wrap.style.right = 'auto';
+        }
+        function onUp() {
+            if (!start) return;
+            if (!moved) { toggleQuiet(); start = null; return; }
+            var r = wrap.getBoundingClientRect();
+            lsSet(K_POS, JSON.stringify({ l: Math.round(r.left), t: Math.round(r.top) }));
+            start = null;
+        }
+        function hit(x, y) {
+            var r = wrap.getBoundingClientRect();
+            return x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4;
+        }
+
+        window.addEventListener('touchstart', function (e) {
+            var t = e.touches && e.touches[0];
+            if (!t || !hit(t.clientX, t.clientY)) return;
+            onDown(t.clientX, t.clientY);
+            if (e.cancelable) e.preventDefault();
+        }, { capture: true, passive: false });
+
+        window.addEventListener('touchmove', function (e) {
+            if (!start) return;
+            var t = e.touches && e.touches[0];
+            if (!t) return;
+            onMove(t.clientX, t.clientY);
+            if (moved && e.cancelable) e.preventDefault();
+        }, { capture: true, passive: false });
+
+        window.addEventListener('touchend', function () {
+            if (!start) return;
+            onUp();
+        }, { capture: true });
+
+        window.addEventListener('click', function (e) {
+            if (!hit(e.clientX, e.clientY)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (!moved) toggleQuiet();
+        }, { capture: true });
+    }
+
+    /* ============================================================
+       十三、在线更新
+    ============================================================ */
+    var UPD_BASES = [
+        'https://tianxinshanbian.github.io/via-scripts',
+        'https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main'
+    ];
+    var UPD_FILE = 'version-kuaile.js';
+    var UPD_MARK = '__VIA_UPD_KUAILE';
+    var UPD_INSTALL = 'https://tianxinshanbian.github.io/via-scripts/kuaile-yuanquan.user.js';
+    var LS_UPD_AT = 'kl_ver_check_at';
+    var CHECK_GAP = 12 * 60 * 60 * 1000;
+
+    function isNewer(a, b) {
+        var pa = String(a).split('.'), pb = String(b).split('.');
+        var n = Math.max(pa.length, pb.length);
+        for (var i = 0; i < n; i++) {
+            var x = parseInt(pa[i] || 0, 10) || 0;
+            var y = parseInt(pb[i] || 0, 10) || 0;
+            if (x !== y) return x > y;
+        }
+        return false;
+    }
+
+    function fetchJson(url, ms, cb) {
+        var done = false;
+        function fin(v) { if (done) return; done = true; cb(v); }
+        var tm = setTimeout(function () { fin(null); }, ms);
+        try {
+            fetch(url, { cache: 'no-store', credentials: 'omit' })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (o) { clearTimeout(tm); fin(o || null); })
+                .catch(function () { clearTimeout(tm); fin(null); });
+        } catch (e) { clearTimeout(tm); fin(null); }
+    }
+
+    function loadMetaScript(url, ms, cb) {
+        var done = false;
+        function fin(v) { if (done) return; done = true; cb(v); }
+        try { window[UPD_MARK] = null; } catch (e) { }
+        var s = document.createElement('script');
+        var tm = setTimeout(function () { fin(window[UPD_MARK] || null); }, ms);
+        s.onload = function () { clearTimeout(tm); fin(window[UPD_MARK] || null); };
+        s.onerror = function () { clearTimeout(tm); fin(null); };
+        s.src = url;
+        (document.head || document.documentElement).appendChild(s);
+    }
+
+    function loadMeta(cb) {
+        var i = 0;
+        function next() {
+            if (i >= UPD_BASES.length) { cb(null); return; }
+            var base = UPD_BASES[i++];
+            var jsonUrl = base + '/' + UPD_FILE.replace(/\.js$/i, '.json') + '?t=' + Date.now();
+            fetchJson(jsonUrl, 3500, function (o) {
+                if (o && o.version) { cb(o); return; }
+                loadMetaScript(base + '/' + UPD_FILE + '?t=' + Date.now(), 3500, function (o2) {
+                    if (o2 && o2.version) cb(o2); else next();
+                });
+            });
+        }
+        next();
+    }
+
+    function showUpdateBar(meta) {
+        if (document.getElementById('__kqUpd')) return;
+        var bar = document.createElement('div');
+        bar.id = '__kqUpd';
+        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:2147483645;' +
+            'display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;' +
+            'background:rgba(26,29,36,.97);color:#f2efe6;box-shadow:0 6px 22px rgba(0,0,0,.45);' +
+            'font:13px/1.45 ' + FONT + ';border:1px solid rgba(201,162,39,.35);';
+
+        var t = document.createElement('div');
+        t.style.cssText = 'flex:1;min-width:0;';
+        t.innerHTML = '<b>快乐源泉有新版本 v' + esc(meta.version) + '</b>' +
+            '<span style="color:#9aa0aa;margin-left:6px">当前 ' + VERSION + '</span>';
+
+        var go = document.createElement('a');
+        go.href = meta.url || UPD_INSTALL;
+        go.textContent = '立即更新';
+        go.style.cssText = 'flex:none;color:#ffd479;font-weight:600;text-decoration:none;' +
+            'padding:7px 12px;border:1px solid rgba(255,212,121,.35);border-radius:8px;';
+
+        var x = document.createElement('span');
+        x.textContent = '\u00d7';
+        x.style.cssText = 'flex:none;padding:7px 8px;color:#9aa0aa;font-size:16px;line-height:1;';
+        x.onclick = function () { if (bar.parentNode) bar.parentNode.removeChild(bar); };
+
+        bar.appendChild(t);
+        bar.appendChild(go);
+        bar.appendChild(x);
+        document.body.appendChild(bar);
+    }
+
+    function checkVersion() {
+        try {
+            if (!document.body) return;
+            var last = 0;
+            try { last = parseInt(localStorage.getItem(LS_UPD_AT) || '0', 10) || 0; } catch (e) { }
+            if (last && Date.now() - last < CHECK_GAP) return;
+            loadMeta(function (m) {
+                try { localStorage.setItem(LS_UPD_AT, String(Date.now())); } catch (e) { }
+                if (!m || !m.version) return;
+                if (!isNewer(m.version, VERSION)) return;
+                showUpdateBar(m);
+            });
+        } catch (e) { }
+    }
+
+    /* ============================================================
+       十四、启动
+    ============================================================ */
+    var HOST = location.hostname || '';
+    var PROTO = location.protocol || '';
+    // 只要不是空地址、不是 about:/chrome: 之类，就挂上入口
+    var RUNNABLE = (PROTO === 'http:' || PROTO === 'https:' || PROTO === 'file:' || PROTO === '');
+    if (!RUNNABLE) return;
+    if (/^(chrome|about|edge|view-source)/i.test(PROTO)) return;
+
+    function boot() {
+        try { mount(); } catch (e) { }
+        setTimeout(function () {
+            try { checkVersion(); } catch (e) { }
+        }, 4000);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot, { once: true });
+    } else {
+        boot();
+    }
+})();
