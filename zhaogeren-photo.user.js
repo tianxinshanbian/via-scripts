@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.4
+// @version      2.1.5
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -3967,10 +3967,12 @@ window.__mlLeaveScan=mlScan;
     b.id = id;
     b.textContent = text;
     b.title = title;
-    b.style.cssText = 'width:38px;height:38px;border-radius:50%;display:flex;align-items:center;' +
-      'justify-content:center;background:rgba(24,24,28,.93);color:#ffd24d;font-size:15px;' +
-      'font-weight:700;border:1px solid rgba(255,255,255,.16);' +
-      'box-shadow:0 3px 10px rgba(0,0,0,.42);margin-top:9px;cursor:pointer;' +
+    b.style.cssText = 'height:30px;padding:0 13px;border-radius:15px;display:flex;align-items:center;' +
+      'justify-content:center;background:rgba(24,24,28,.93);color:#ffd24d;font-size:12.5px;' +
+      'font-weight:600;letter-spacing:.5px;white-space:nowrap;line-height:1;flex:none;' +
+      'font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;' +
+      'border:1px solid rgba(255,255,255,.16);' +
+      'box-shadow:0 3px 10px rgba(0,0,0,.42);margin-top:8px;cursor:pointer;' +
       '-webkit-user-select:none;user-select:none;';
     /* v214 长按支持：500ms 触发 longCb，并吞掉随后的 click */
     var longFired = false, timer = null;
@@ -4012,19 +4014,19 @@ window.__mlLeaveScan=mlScan;
     box = document.createElement('div');
     box.id = '__mlWebTools';
     box.style.cssText = 'position:fixed;right:8px;bottom:200px;z-index:2147481900;' +
-      'display:flex;flex-direction:column;align-items:center;';
+      'display:flex;flex-direction:column;align-items:flex-end;';
 
     group = document.createElement('div');
     group.id = '__mlToolGroup';
-    group.style.cssText = 'display:flex;flex-direction:column;align-items:center;' +
-      'transition:opacity .18s ease,transform .18s ease;transform-origin:bottom center;';
+    group.style.cssText = 'display:flex;flex-direction:column;align-items:flex-end;' +
+      'transition:opacity .18s ease,transform .18s ease;transform-origin:bottom right;';
 
-    group.appendChild(mk('__mlToolSort', '⇅', '表情排序 / 批量删除', function () {
+    group.appendChild(mk('__mlToolSort', '排序', '表情排序 / 批量删除', function () {
       if (window.__mlPinUI && window.__mlPinUI.open) window.__mlPinUI.open();
       else tip('排序面板未就绪，请稍后再试');
     }));
 
-    group.appendChild(mk('__mlToolUp', '⇧', '上传表情：点=相册网格，长按=完整文件浏览（含相册/下载/SD卡来源）', function () {
+    group.appendChild(mk('__mlToolUp', '上传', '上传表情：点=相册网格，长按=完整文件浏览（含相册/下载/SD卡来源）', function () {
       if (window.__mlEmojiCollect && window.__mlEmojiCollect.pick) window.__mlEmojiCollect.pick();
       else tip('表情库未就绪，请稍后再试');
     }, function () {
@@ -4034,15 +4036,15 @@ window.__mlLeaveScan=mlScan;
       } else tip('表情库未就绪，请稍后再试');
     }));
 
-    var freeBtn = mk('__mlToolFree', '⚡', '见习解锁（关注/发言）开 / 关', function () {
+    var freeBtn = mk('__mlToolFree', '见习·开', '见习解锁（关注/发言）开 / 关', function () {
       if (window.__mlUTypeFreeApi) window.__mlUTypeFreeApi.toggle();
       else window.__mlUTypeFree = (window.__mlUTypeFree === false);
       var on = window.__mlUTypeFree !== false;
-      freeBtn.textContent = on ? '⚡' : '⚪';
+      freeBtn.textContent = on ? '见习·开' : '见习·关';
       freeBtn.style.opacity = on ? '1' : '.55';
       tip(on ? '见习解锁：已开启' : '见习解锁：已关闭（恢复真实身份）');
     });
-    if (window.__mlUTypeFree === false) { freeBtn.textContent = '⚪'; freeBtn.style.opacity = '.55'; }
+    if (window.__mlUTypeFree === false) { freeBtn.textContent = '见习·关'; freeBtn.style.opacity = '.55'; }
     group.appendChild(freeBtn);
 
     main = document.createElement('div');
@@ -4662,7 +4664,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.4';
+    var LOCAL_VER = '2.1.5';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
