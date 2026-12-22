@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.14
+// @version      2.1.15
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -2558,30 +2558,35 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
     pick(t);
   }
 
+  // v215 Via 兼容：只认单值 accept。原来默认入口给的 "image/*,video/*" 是非法 MIME，
+  // 浏览器把它当整体字符串去构造 Intent，系统匹配不到相册 Activity，点了就静默失败。
+  // 另外 input 不再放到视口外、不再 opacity:0（改用标准 display:none），
+  // onchange 里也不再立刻 remove（chooser 回调晚到会把 files 丢掉），改延迟 200ms 移除。
+  function accOf(t) {
+    if (t === 0) return '*/*';
+    if (t === 1) return 'image/*';
+    if (t === 2) return 'video/*';
+    return 'image/*';
+  }
+
   function pick(t) {
     var old = document.getElementById('__mlEuInput');
     if (old) old.remove();
     var inp = document.createElement('input');
     inp.type = 'file';
     inp.id = '__mlEuInput';
-    // v213 accept by type: '*/*' opens the Files app on Android instead of the gallery
-    var acc = 'image/*,video/*';
-    if (t === 0) acc = '*/*';
-    else if (t === 1) acc = 'image/*';
-    else if (t === 2) acc = 'video/*';
-    inp.accept = acc;
+    inp.accept = accOf(t);
     inp.multiple = true;
-    inp.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0';
+    inp.style.cssText = 'display:none';
     inp.onchange = function () {
       var fs = Array.prototype.slice.call(inp.files || []);
-      inp.remove();
+      setTimeout(function () { try { inp.remove(); } catch (e) {} }, 200);
       if (fs.length) uploadFiles(fs);
     };
     document.body.appendChild(inp);
     inp.click();
     return true;
   }
-
   function readFile(f) {
     return new Promise(function (res) {
       var r = new FileReader();
@@ -4981,7 +4986,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.14';
+    var LOCAL_VER = '2.1.15';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
