@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Via 探针 v2</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:14px 12px 44px;background:#0f1013;color:#e8e8ea;font:15px/1.6 system-ui,-apple-system,"PingFang SC",sans-serif}
+h2{font-size:17px;margin:0 0 4px}
+.tip{font-size:12.5px;color:#8b8f99;margin:0 0 12px}
+.sec{font-size:13px;color:#8aa0c8;margin:18px 0 8px;letter-spacing:.5px}
+.case{border:1px solid #23252b;border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#15171c}
+.name{font-size:13.5px;color:#f0d98a;word-break:break-all;margin-bottom:8px}
+button{width:100%;padding:10px;border:0;border-radius:8px;background:#2a2d35;color:#fff;font-size:14px}
+button:active{background:#3a3e48}
+.res{font-size:12.5px;color:#7f8794;margin-top:7px;min-height:18px;word-break:break-all}
+.ok{color:#9fe0a3}
+.bad{color:#ffb0a8}
+.env{font-size:12px;color:#6f7783;margin-bottom:10px;padding:8px 10px;background:#15171c;border-radius:8px}
+</style>
+</head>
+<body>
+<h2>Via 探针 v2 · 第三条路</h2>
+<p class="tip">每点一个，看弹出什么。回来后页面会记下来。<br>仍按：打开文档 / 请选择项目 / 此应用只能访问您选择的照片 / 其他（照抄标题）</p>
+<div class="env" id="env"></div>
+<div id="list"></div>
+<script>
+document.getElementById('env').textContent =
+  'UA尾巴: ' + navigator.userAgent.slice(-60) +
+  '\nshowOpenFilePicker: ' + (typeof window.showOpenFilePicker) +
+  '\ncanShare: ' + (navigator.canShare ? 'yes' : 'no');
+
+function addCase(title, fn, noteClass) {
+  var box = document.createElement('div');
+  box.className = 'case';
+  var nm = document.createElement('div');
+  nm.className = 'name';
+  nm.textContent = title;
+  var btn = document.createElement('button');
+  btn.textContent = '触发';
+  var res = document.createElement('div');
+  res.className = 'res';
+  res.textContent = '未测试';
+  btn.onclick = function () {
+    res.className = 'res';
+    res.textContent = '已触发…';
+    try { fn(res); } catch (e) {
+      res.className = 'res bad';
+      res.textContent = '抛错: ' + (e && e.message);
+    }
+  };
+  box.appendChild(nm); box.appendChild(btn); box.appendChild(res);
+  document.getElementById('list').appendChild(box);
+}
+
+/* ---------- A. intent:// 直发 ---------- */
+var H = document.createElement('div'); H.className='sec'; H.textContent='A. intent:// scheme（若 Via 转发，可直开小米相册）';
+document.getElementById('list').appendChild(H);
+
+addCase('A1 intent:// PICK image/* 无包名',
+  function (res) { res.textContent = '跳转中…'; location.href = 'intent://media#Intent;action=android.intent.action.PICK;type=image/*;end'; },
+  'bad');
+
+addCase('A2 intent:// PICK + S.com.miui.gallery',
+  function (res) { res.textContent = '跳转中…'; location.href = 'intent://media#Intent;action=android.intent.action.PICK;type=image/*;S.com.miui.gallery;end'; },
+  'bad');
+
+addCase('A3 intent:// GET_CONTENT + 小米相册',
+  function (res) { res.textContent = '跳转中…'; location.href = 'intent://media#Intent;action=android.intent.action.GET_CONTENT;category=android.intent.category.OPENABLE;type=image/*;S.com.miui.gallery;end'; },
+  'bad');
+
+/* ---------- B. accept 扩展名形式 ---------- */
+var H2 = document.createElement('div'); H2.className='sec'; H2.textContent='B. accept 用扩展名（getAcceptTypes 会拿到 ".jpg"，部分实现会退回 OPEN_DOCUMENT）';
+document.getElementById('list').appendChild(H2);
+
+function fileCase(title, acceptAttr, extra) {
+  addCase(title, function (res) {
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    if (acceptAttr === null) inp.removeAttribute('accept'); else inp.setAttribute('accept', acceptAttr);
+    inp.multiple = true;
+    if (extra) extra(inp);
+    inp.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;';
+    document.body.appendChild(inp);
+    inp.onchange = function () {
+      res.className = 'res ok';
+      res.textContent = '返回：选中 ' + inp.files.length + ' 个';
+      setTimeout(function () { try { inp.remove(); } catch (e) {} }, 600);
+    };
+    inp.oncancel = function () {
+      res.className = 'res bad';
+      res.textContent = '返回：已取消';
+      setTimeout(function () { try { inp.remove(); } catch (e) {} }, 600);
+    };
+    setTimeout(function () { inp.click(); }, 40);
+  });
+}
+
+fileCase('B1 accept=".jpg,.jpeg,.png"', '.jpg,.jpeg,.png');
+fileCase('B2 accept="image/jpg"（非标准）', 'image/jpg');
+fileCase('B3 accept="image/*;capture"', 'image/*;capture');
+fileCase('B4 accept="image/*" + capture=filesystem', 'image/*', function (i) { i.setAttribute('capture', 'filesystem'); });
+fileCase('B5 accept="application/*"', 'application/*');
+fileCase('B6 accept="image/x-photo"（未知类型）', 'image/x-photo');
+
+/* ---------- C. File System Access ---------- */
+var H3 = document.createElement('div'); H3.className='sec'; H3.textContent='C. 新版选择 API';
+document.getElementById('list').appendChild(H3);
+
+addCase('C1 showOpenFilePicker({image/*})', function (res) {
+  if (typeof window.showOpenFilePicker !== 'function') { res.className='res bad'; res.textContent='不支持（undefined）'; return; }
+  window.showOpenFilePicker({ types: [{ description: '图片', accept: { 'image/*': ['.jpg', '.png'] } }], multiple: true })
+    .then(function (h) { res.className='res ok'; res.textContent = '拿到 ' + h.length + ' 个句柄'; })
+    .catch(function (e) { res.className='res bad'; res.textContent = '拒绝/失败: ' + e.name; });
+});
+</script>
+</body>
+</html>
