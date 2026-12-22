@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.12
+// @version      2.1.13
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -4347,6 +4347,185 @@ window.__mlLeaveScan=mlScan;
 ;
 
 ;
+/* ---- 9. 自动抢红包（红包消息一到即调 /Coin/GetHB） ---- */
+/* 网页/App 通用：自动抢红包
+   原理（站点 chunk 9747 实测）：红包没有独立的「领取」接口，
+   打开红包面板那一次 GET /Coin/GetHB?HBID= 就是领取动作，
+   服务端在这一次请求里分配金额并记入金币余额，返回 {state, msg, list}，
+   msg 即我抢到的金币数。故自动抢 = 消息一到就替它发这一次 GET。
+
+   消息体：hongbao»{HBID}«{count}«{number}«{remark}   （»=U+00BB  «=U+00AB）
+   两个来源并用：WebSocket 收包实时命中 + 2 秒轮询当前会话 ChatMsg 兜底。
+   已抢 HBID 本地去重（含 localStorage 持久化），重复请求服务端也会拒，双保险。 */
+(function () {
+  if (window.__mlHBAutoInstalled) return;
+  window.__mlHBAutoInstalled = 1;
+
+  var WAIT_MIN = 500, WAIT_MAX = 2000;
+  var LS_KEY = 'ml_hb_seen';
+
+  var seen = Object.create(null), order = [];
+  try {
+    var arr = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
+    for (var i = 0; i < arr.length; i++) { seen[arr[i]] = 1; order.push(arr[i]); }
+  } catch (e) {}
+
+  function markSeen(id) {
+    if (seen[id]) return false;
+    seen[id] = 1; order.push(id);
+    while (order.length > 300) { try { delete seen[order.shift()]; } catch (e) {} }
+    try { localStorage.setItem(LS_KEY, JSON.stringify(order)); } catch (e) {}
+    return true;
+  }
+
+  var stat = { hits: 0, sent: 0, got: 0, coin: 0, last: '', nf: 0, nhttp: 0 };
+  var _http = null, _auth = null, _chat = null;
+
+  function eachCtx(fn) {
+    var els = document.querySelectorAll('*');
+    for (var i = 0; i < els.length; i++) {
+      var c = els[i].__ngContext__;
+      if (!Array.isArray(c)) continue;
+      for (var k = 0; k < c.length; k++) {
+        var v = c[k];
+        if (v && typeof v === 'object') { try { fn(v); } catch (e) {} }
+      }
+    }
+  }
+
+  function services() {
+    if (_http && _chat) return true;
+    eachCtx(function (v) {
+      if (!_http && v.http && typeof v.http.get === 'function' && typeof v.http.token === 'function') _http = v.http;
+      if (!_auth && v.auth && v.auth.UID !== undefined) _auth = v.auth;
+      if (!_chat && v.chat && v.chat.ChatMsg) _chat = v.chat;
+    });
+    return !!_http;
+  }
+
+  function toast(msg, color) {
+    try {
+      var d = document.createElement('div');
+      d.textContent = msg;
+      d.style.cssText = 'position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:2147483647;'
+        + 'background:rgba(16,17,20,.94);color:' + (color || '#ffd24d') + ';padding:10px 16px;border-radius:8px;'
+        + 'font-size:14px;line-height:1.4;pointer-events:none;box-shadow:0 6px 20px rgba(0,0,0,.45);max-width:70vw;text-align:center';
+      (document.body || document.documentElement).appendChild(d);
+      setTimeout(function () { try { d.remove(); } catch (e) {} }, 2400);
+    } catch (e) {}
+  }
+
+  function grab(hbid) {
+    hbid = String(hbid || '').trim();
+    if (!hbid || hbid.length > 80) return;
+    if (!markSeen(hbid)) return;
+    stat.hits++;
+    var delay = WAIT_MIN + Math.random() * (WAIT_MAX - WAIT_MIN);
+    setTimeout(function () {
+      if (!services()) { stat.nhttp++; return; }
+      var h = _http;
+      try {
+        stat.sent++;
+        h.get('/Coin/GetHB', { HBID: hbid }).subscribe(function (o) {
+          var s = h.token(o);
+          if (!s || !(s.state > 0)) return;
+          var m = String(s.msg);
+          if (m === '0' || m === '') return;
+          stat.got++; stat.last = m;
+          var n = parseFloat(m); if (!isNaN(n)) stat.coin += n;
+          toast('抢到红包 +' + m + ' 金币');
+        });
+      } catch (e) { stat.nf++; }
+    }, delay);
+  }
+
+  function sweep(str) {
+    if (!str || typeof str !== 'string') return;
+    var t = str;
+    if (t.indexOf('\\u00bb') >= 0) t = t.replace(/\\u00bb/g, '\u00bb').replace(/\\u00ab/g, '\u00ab');
+    var re = /hongbao\u00bb([^\u00ab\u00bb]{1,80})\u00ab/g, m;
+    while ((m = re.exec(t))) grab(m[1]);
+  }
+
+  /* ---- 来源一：WebSocket 实时收包 ---- */
+  function hookWS() {
+    var WS = window.WebSocket;
+    if (!WS || !WS.prototype || WS.__mlHBHooked) return;
+    WS.__mlHBHooked = 1;
+    var add = WS.prototype.addEventListener;
+    if (typeof add === 'function') {
+      WS.prototype.addEventListener = function (type, fn, opt) {
+        if (type === 'message' && typeof fn === 'function') {
+          var w = function (ev) {
+            try { sweep(ev && ev.data); } catch (e) {}
+            return fn.apply(this, arguments);
+          };
+          return add.call(this, type, w, opt);
+        }
+        return add.call(this, type, fn, opt);
+      };
+    }
+    try {
+      var d = Object.getOwnPropertyDescriptor(WS.prototype, 'onmessage');
+      if (d && d.set) {
+        Object.defineProperty(WS.prototype, 'onmessage', {
+          configurable: true,
+          enumerable: d.enumerable,
+          get: d.get,
+          set: function (fn) {
+            if (typeof fn === 'function') {
+              d.set.call(this, function (ev) {
+                try { sweep(ev && ev.data); } catch (e) {}
+                return fn.apply(this, arguments);
+              });
+            } else d.set.call(this, fn);
+          }
+        });
+      }
+    } catch (e) {}
+  }
+
+  /* ---- 来源二：轮询当前会话 ChatMsg（WS 已连、hook 迟到时的兜底） ---- */
+  function pollChat() {
+    services();
+    if (!_chat || !_chat.ChatMsg) return;
+    var uid = _auth && _auth.UID;
+    var map = _chat.ChatMsg, k, list, i, m;
+    for (k in map) {
+      list = map[k];
+      if (!list || !list.length) continue;
+      for (i = Math.max(0, list.length - 12); i < list.length; i++) {
+        m = list[i];
+        if (!m || typeof m.Msg !== 'string') continue;
+        if (m.Msg.indexOf('hongbao\u00bb') !== 0) continue;
+        if (uid !== undefined && m.Send == uid) continue;
+        sweep(m.Msg);
+      }
+    }
+  }
+
+  hookWS();
+  setTimeout(hookWS, 1200);
+  setTimeout(services, 1500);
+  setInterval(pollChat, 2000);
+  setInterval(hookWS, 8000);
+
+  window.__mlHBApi = {
+    status: function () {
+      services();
+      return {
+        http: !!_http, chat: !!_chat, auth: !!_auth,
+        seen: order.length, hits: stat.hits, sent: stat.sent,
+        got: stat.got, coin: stat.coin, last: stat.last, fail: stat.nf
+      };
+    },
+    grab: grab,
+    sweep: sweep,
+    reset: function () { try { localStorage.removeItem(LS_KEY); } catch (e) {} return this.status(); }
+  };
+})();
+
+;
 } catch (e) { try { console.warn('[ml] init error', e); } catch (x) {} }
 }
 if (!IS_ZG) {
@@ -4795,7 +4974,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.12';
+    var LOCAL_VER = '2.1.13';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
