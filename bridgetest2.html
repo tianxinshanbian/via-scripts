@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Via 桥探测 2</title>
+<style>
+body{margin:0;padding:12px 10px 40px;background:#0f1013;color:#e8e8ea;font:14px/1.6 system-ui,sans-serif}
+h2{font-size:15px;margin:0 0 8px}
+pre{white-space:pre-wrap;word-break:break-all;font:11.5px/1.6 ui-monospace,Consolas,monospace;background:#15171c;border:1px solid #23252b;border-radius:8px;padding:10px;color:#c9d3e0;margin:0 0 10px}
+</style>
+</head>
+<body>
+<h2>Via 桥探测 2 · 只读</h2>
+<pre id="out">探测中…</pre>
+<script>
+var L = [];
+function line(s) { L.push(s); }
+
+function dump(name, o) {
+  line('===== ' + name + ' =====');
+  try {
+    line('typeof = ' + typeof o);
+    if (o === null || o === undefined) return;
+    var keys = [];
+    try { keys = Object.getOwnPropertyNames(o); } catch (e) { keys = ['<enum fail>']; }
+    line('ownKeys = ' + keys.join(', '));
+    try {
+      var proto = Object.getPrototypeOf(o);
+      if (proto && proto !== Object.prototype) {
+        line('protoKeys = ' + Object.getOwnPropertyNames(proto).join(', '));
+      }
+    } catch (e) {}
+    keys.forEach(function (k) {
+      var v;
+      try { v = o[k]; } catch (e) { line('  ' + k + ' = <getter err>'); return; }
+      if (typeof v === 'function') {
+        var src = '';
+        try { src = Function.prototype.toString.call(v); } catch (e) { src = '<no src>'; }
+        line('  [fn] ' + k + ' :: ' + src.replace(/\s+/g, ' ').slice(0, 300));
+      } else {
+        var s;
+        try { s = (typeof v === 'object') ? ('{' + Object.keys(v).join(',') + '}') : String(v); } catch (e) { s = '<err>'; }
+        line('  ' + k + ' = ' + s.slice(0, 120));
+      }
+    });
+  } catch (e) {
+    line('dump err ' + (e && e.message));
+  }
+  line('');
+}
+
+dump('window.via', window.via);
+dump('window.via2', window.via2);
+dump('window.via_gm', window.via_gm);
+dump('window.android', window.android);
+
+/* 只读试探：这些调用若抛错会记下来，不改任何状态 */
+line('===== 只读试探 =====');
+try { line('via.cmd.length = ' + window.via.cmd.length); } catch (e) { line('cmd.length err'); }
+try { line('via.postMessage.length = ' + window.via.postMessage.length); } catch (e) { line('postMessage.length err'); }
+try { line('via.toast.length = ' + window.via.toast.length); } catch (e) { line('toast.length err'); }
+try { line('"version" in via = ' + ('version' in window.via) + ' val=' + window.via.version); } catch (e) {}
+
+document.getElementById('out').textContent = L.join('\n');
+</script>
+</body>
+</html>
