@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.8
+// @version      2.1.10
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -1012,14 +1012,14 @@ setTimeout(mlEnsureBtn,800);
               return;
             }
           }
-          if(Ut===1&&window.__mlChatMemberBypass!==false){
+          if(Ut===1){
             if(this.send&&typeof this.send.Show==='function'){
               this.send.Show(2,{group:this.chatgroup,type:this.chattype});
               try{this.showmore=false;}catch(e){}
               return;
             }
           }
-          if(Ut===2&&window.__mlChatMemberBypass!==false){
+          if(Ut===2){
             if(this.layout&&this.layout.showvoice&&typeof this.layout.showvoice.next==='function'){
               this.layout.showvoice.next({state:true,type:this.chattype});
               try{this.showmore=false;}catch(e){}
@@ -1253,7 +1253,7 @@ try{
 })();
 (function(){
   if(window.__mlMemberGateInstalled)return;window.__mlMemberGateInstalled=1;
-  function on(){return window.__mlChatMemberBypass!==false;}
+  function on(){return true;} /* v2.1.9 默认会员：不再读开关 */
   function patch(v){
     if(!v||typeof v!=='object'||v.__mlMemberGateHooked)return;
     try{
@@ -1303,7 +1303,7 @@ try{
   var FUTURE="2099-12-31T23:59:59.000";
   var VIP_BORDER=131; // 网页 avatar.getavatar() 内硬编码的 VIP 头像框商品ID
   var VIP_IMG="https://cdn.poemschina.com/cdn/border/vip.png";
-  function on(){return window.__mlChatMemberBypass!==false;}
+  function on(){return true;} /* v2.1.9 默认会员：不再读开关 */
   var cacheRef=null;
 
   // 锁定“我自己”的 UserInfo：u_vip 恒为3（年度VIP）、u_viptime 恒为未来；
@@ -1393,7 +1393,7 @@ try{
   window.__mlPayBypassInstalled=1;
   // v123 会员支付前端跳过（用户明确授权）：仅复用原生“支付成功后”的提交函数，
   // 不伪造支付回执、不调用人民币下单；服务端仍可能扣款/拒绝。
-  function on(){return window.__mlChatMemberBypass!==false;}
+  function on(){return true;} /* v2.1.9 默认会员：不再读开关 */
   var cacheRef=null;
 
   // 锁定自己的 u_member=1（“注册会员”标签 + 前端会员分支），原始值备份，关开关恢复。
@@ -1403,7 +1403,7 @@ try{
       var rv=(u.u_member===undefined?0:u.u_member);
       Object.defineProperty(u,"__mlMemberReal",{value:rv,configurable:true,writable:true,enumerable:false});
       Object.defineProperty(u,"u_member",{configurable:true,enumerable:true,
-        get:function(){return on()?1:(this.__mlMemberReal||0);},
+        get:function(){return 1;},
         set:function(x){try{this.__mlMemberReal=x;}catch(e){}}
       });
       u.__mlMemberLock=1;
@@ -1497,7 +1497,7 @@ try{
   window.__mlLetterPayInstalled=1;
   // v124 私信/信件按条银币：仅包装“写信组件”实例的 pay.CoinPay 为成功，
   // 保留原生确认弹窗/免费额度/上传/SendLetter；不自动发送，服务端仍可能扣币或拒绝。
-  function on(){return window.__mlChatMemberBypass!==false;}
+  function on(){return true;} /* v2.1.9 默认会员：不再读开关 */
 
   function patch(v){
     if(!v||typeof v!=="object"||v.__mlLetterHooked)return;
@@ -1545,7 +1545,7 @@ try{
   // 仅前端放行（加好友/发帖回复/聊天语音红包/礼物/城市商店/消息操作/改名安全路由等），
   // 不碰支付、不自动提交；服务端仍可能扣币/拒绝，人民币VIP/充值不免单。
   // backing 保存服务端真实值；开关关闭时读取真实值，服务端 set 实时更新 backing。
-  function on(){return window.__mlChatMemberBypass!==false;}
+  function on(){return true;} /* v2.1.9 默认会员：不再读开关 */
   var authRef=null;
   function lockAuth(auth){
     if(!auth||typeof auth!=="object")return;
@@ -1592,7 +1592,7 @@ try{
   // v129 本机金币显示锁999999 + 金币/银币预检放行 + 兑换(type=6)提交失败本地呈现为成功。
   // 仅本机视觉/前端流程：不自动发起请求、不碰人民币充值(支付宝/微信)、不伪造真实到账；
   // 服务端账本不变，银币不会真的增加，刷新后以服务端数据为准。
-  function on(){return window.__mlChatMemberBypass!==false;}
+  function on(){return true;} /* v2.1.9 默认会员：不再读开关 */
   function goldValue(){
     var v=parseInt(window.__mlCoinDisplay,10);
     return isNaN(v)?999999:v;
@@ -1805,7 +1805,7 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
   window.__mlChatPropUnlockInstalled=1;
   // v131 聊天道具/礼物/群管入口前端全开 + Prop/Gift/Recall WS发送只读诊断。
   // 仅前端可见性与金币支付确认；WS Prop/Gift/Recall 由服务端校验金币/管理员/权限，前端无法伪造服务端结果。
-  function on(){return window.__mlChatMemberBypass!==false;}
+  function on(){return true;} /* v2.1.9 默认会员：不再读开关 */
   function log(m){try{console.log("MLPROP:"+m);}catch(e){}}
   function lockBool(x,key){
     if(!x||x["__mlLock_"+key])return;
@@ -2065,7 +2065,7 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
   // v130 屏蔽“您还没有设置密码保护问题”安全提示弹窗(AlertSafe)。
   // 仅拦截这一个原生弹窗：不改 u_safe/密保数据，不影响“我的-安全设置”里手动设置密保，不新增任何UI。
   // 复用 ngContext 扫描 + 实例方法覆盖（与 v124/v128 同模式）；总开关关闭时恢复原方法。
-  function on(){return window.__mlChatMemberBypass!==false;}
+  function on(){return true;} /* v2.1.9 默认会员：不再读开关 */
   function blockOne(x){
     if(!x||typeof x.AlertSafe!=="function")return;
     if(on()){
@@ -2106,7 +2106,7 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
   // 这里仅在“首次登录之后的重连/切节点(start 计数>1)”且当前处于普通业务页时保留当前路由，
   // 并复用原生 chat.upmsg() 重新拉取当前会话消息（与 onreconnected 自动重连的恢复动作一致）。
   // 登录/注册/激活/封禁/处罚/初始化/离线等流程页不拦截，保留原生跳转；不新增任何UI。
-  function on(){return window.__mlChatMemberBypass!==false;}
+  function on(){return true;} /* v2.1.9 默认会员：不再读开关 */
   var FLOW=/^\/(welcome|active|frozen|renew|retire|darkroom|offline|user\/init|user\/verify|user\/login|user\/register|user\/forget|change\/login)(\/|$)/;
   function getPath(){
     try{
@@ -4154,6 +4154,18 @@ window.__mlLeaveScan=mlScan;
           try { this.__mlUTypeRaw = x; } catch (e) {}
         }
       });
+      /* v2.1.10 默认会员：u_member 同样恒为 1，原值存 __mlMemberRaw */
+      var rawM = u.u_member;
+      if (rawM === undefined || rawM === null) rawM = 0;
+      Object.defineProperty(u, '__mlMemberRaw', {
+        value: rawM, configurable: true, writable: true, enumerable: false
+      });
+      Object.defineProperty(u, 'u_member', {
+        configurable: true,
+        enumerable: true,
+        get: function () { return 1; },
+        set: function (x) { try { this.__mlMemberRaw = x; } catch (e) {} }
+      });
       u.__mlUTypeFreeHooked = 1;
       return 1;
     } catch (e) { return 0; }
@@ -4677,7 +4689,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.8';
+    var LOCAL_VER = '2.1.10';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
