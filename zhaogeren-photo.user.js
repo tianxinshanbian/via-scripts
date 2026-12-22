@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.13
+// @version      2.1.14
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -4356,13 +4356,15 @@ window.__mlLeaveScan=mlScan;
 
    消息体：hongbao»{HBID}«{count}«{number}«{remark}   （»=U+00BB  «=U+00AB）
    两个来源并用：WebSocket 收包实时命中 + 2 秒轮询当前会话 ChatMsg 兜底。
-   已抢 HBID 本地去重（含 localStorage 持久化），重复请求服务端也会拒，双保险。 */
+   已抢 HBID 本地去重（含 localStorage 持久化），重复请求服务端也会拒，双保险。
+   注意：本文件同时要转成 Java 字符串注入 App，故不出现 \u 转义（改用 charCode）。 */
 (function () {
   if (window.__mlHBAutoInstalled) return;
   window.__mlHBAutoInstalled = 1;
 
   var WAIT_MIN = 500, WAIT_MAX = 2000;
   var LS_KEY = 'ml_hb_seen';
+  var BB = String.fromCharCode(187), AB = String.fromCharCode(171);
 
   var seen = Object.create(null), order = [];
   try {
@@ -4439,11 +4441,16 @@ window.__mlLeaveScan=mlScan;
     }, delay);
   }
 
+  var BS = String.fromCharCode(92);
+  var ESC_BB = BS + 'u00bb', ESC_AB = BS + 'u00ab';
+
   function sweep(str) {
     if (!str || typeof str !== 'string') return;
     var t = str;
-    if (t.indexOf('\\u00bb') >= 0) t = t.replace(/\\u00bb/g, '\u00bb').replace(/\\u00ab/g, '\u00ab');
-    var re = /hongbao\u00bb([^\u00ab\u00bb]{1,80})\u00ab/g, m;
+    if (t.indexOf(ESC_BB) >= 0) {
+      t = t.split(ESC_BB).join(BB).split(ESC_AB).join(AB);
+    }
+    var re = new RegExp('hongbao' + BB + '([^' + AB + BB + ']{1,80})' + AB, 'g'), m;
     while ((m = re.exec(t))) grab(m[1]);
   }
 
@@ -4497,7 +4504,7 @@ window.__mlLeaveScan=mlScan;
       for (i = Math.max(0, list.length - 12); i < list.length; i++) {
         m = list[i];
         if (!m || typeof m.Msg !== 'string') continue;
-        if (m.Msg.indexOf('hongbao\u00bb') !== 0) continue;
+        if (m.Msg.indexOf('hongbao' + BB) !== 0) continue;
         if (uid !== undefined && m.Send == uid) continue;
         sweep(m.Msg);
       }
@@ -4974,7 +4981,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.13';
+    var LOCAL_VER = '2.1.14';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
