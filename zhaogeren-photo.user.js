@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.18
+// @version      2.1.19
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -2572,8 +2572,13 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
   // 原因：用户要的是「文件选择器 → 点左侧相册」进入的那个图片浏览界面，
   // 它和 accept=image/* 触发的系统照片选择器是两个不同组件，网页只能二选一。
   // 选 */* 才保得住那个相册界面，代价是每次多点一下左侧「相册」。
+  // v219 关键尝试：不设 accept（空串），即让 input 回到“无类型约束”状态。
+  // 依据：宿主（App 的 MainActivity 1854-1883 / 1864）对 accept 为空的 file input
+  // 走的是 ACTION_PICK + MediaStore 的 content URI，MIUI 直接交给相册；
+  // 而一旦带上 image/* 等类型串，WebView 会改走照片选择器/文件选择器，界面就变了。
+  // 所以这里把 accept 置空（等价于没写 accept 属性），争取拿到与站点原生一致的那条路径。
   function accOf(t) {
-    return '*/*';
+    return '';
   }
 
   function pick(t) {
@@ -2582,7 +2587,8 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
     var inp = document.createElement('input');
     inp.type = 'file';
     inp.id = '__mlEuInput';
-    inp.accept = accOf(t);
+    var _acc = accOf(t);
+    if (_acc) inp.accept = _acc; else inp.removeAttribute('accept');
     inp.multiple = true;
     inp.style.cssText = 'display:none';
     inp.onchange = function () {
@@ -4993,7 +4999,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.18';
+    var LOCAL_VER = '2.1.19';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
