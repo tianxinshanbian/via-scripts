@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.19
+// @version      2.1.20
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -2651,15 +2651,41 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
     });
   }
 
-  function uploadFiles(files) {
+    /* v220 网页端没有 App 的 Java 进度弹窗，这里补一个居中浮层，上传过程与结果同步可见 */
+  var _mlProgEl = null, _mlProgTimer = null;
+  function mlProg(txt, color, holdMs) {
+    try {
+      if (!_mlProgEl) {
+        _mlProgEl = document.createElement('div');
+        _mlProgEl.id = '__mlEuProg';
+        _mlProgEl.style.cssText = 'position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);z-index:2147483647;'
+          + 'background:rgba(16,17,20,.95);color:#f0d98a;padding:14px 22px;border-radius:10px;font-size:14px;'
+          + 'line-height:1.5;text-align:center;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.55);'
+          + 'font-family:system-ui,sans-serif;max-width:70vw;white-space:pre-line';
+        (document.body || document.documentElement).appendChild(_mlProgEl);
+      }
+      _mlProgEl.textContent = txt;
+      if (color) _mlProgEl.style.color = color;
+      if (_mlProgTimer) { clearTimeout(_mlProgTimer); _mlProgTimer = null; }
+      if (holdMs) {
+        _mlProgTimer = setTimeout(function () {
+          try { if (_mlProgEl) _mlProgEl.remove(); } catch (e) {}
+          _mlProgEl = null; _mlProgTimer = null;
+        }, holdMs);
+      }
+    } catch (e) {}
+  }
+function uploadFiles(files) {
     var http = findHttp();
     if (!http) { toast('\u672a\u627e\u5230\u7ad9\u70b9\u670d\u52a1\uff0c\u8bf7\u5728\u804a\u5929\u9875\u4f7f\u7528'); return; }
     var i = 0, ok = 0, fail = 0, lastErr = '';
     setBtn('\u4e0a\u4f20 0/' + files.length);
+    mlProg('\u4e0a\u4f20\u4e2d 0/' + files.length + '\n\u6b63\u5728\u4e0a\u4f20\u5230\u8868\u60c5\u5e93');
     (function next() {
-      if (i >= files.length) { setBtn('\u21e7\u8868\u60c5'); toast('\u4e0a\u4f20\u8868\u60c5\u5b8c\u6210\uff1a\u6210\u529f ' + ok + (fail ? ('\uff0c\u5931\u8d25 ' + fail + (lastErr ? '\uff08' + lastErr + '\uff09' : '')) : '')); return; }
+      if (i >= files.length) { setBtn('\u21e7\u8868\u60c5'); mlProg('\u4e0a\u4f20\u5b8c\u6210\uff1a\u6210\u529f ' + ok + (fail ? ('\uff0c\u5931\u8d25 ' + fail) : '') + (lastErr ? ('\n' + lastErr) : ''), fail ? '#ffb0a8' : '#9fe0a3', 2600); toast('\u4e0a\u4f20\u8868\u60c5\u5b8c\u6210\uff1a\u6210\u529f ' + ok + (fail ? ('\uff0c\u5931\u8d25 ' + fail + (lastErr ? '\uff08' + lastErr + '\uff09' : '')) : '')); return; }
       var f = files[i++], isVideo = /^video\//.test(f.type);
       setBtn('\u4e0a\u4f20 ' + i + '/' + files.length);
+      mlProg('\u4e0a\u4f20\u4e2d ' + i + '/' + files.length + (fail ? ('\n\u5df2\u5931\u8d25 ' + fail + (lastErr ? ('\uff1a' + lastErr) : '')) : ''));
       readFile(f).then(function (dataUrl) {
         if (!dataUrl) { fail++; lastErr = '\u8bfb\u53d6\u6587\u4ef6\u5931\u8d25'; return next(); }
         var prep = isVideo ? videoCover(f).then(function (cover) {
@@ -4999,7 +5025,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.19';
+    var LOCAL_VER = '2.1.20';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
