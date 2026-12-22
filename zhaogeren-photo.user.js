@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.10
+// @version      2.1.11
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -4166,6 +4166,28 @@ window.__mlLeaveScan=mlScan;
         get: function () { return 1; },
         set: function (x) { try { this.__mlMemberRaw = x; } catch (e) {} }
       });
+      /* v2.1.11 默认 VIP：u_vip 恒为 3（年度），到期时间恒为远期 */
+      var rawV = u.u_vip;
+      if (rawV === undefined || rawV === null) rawV = 0;
+      var rawVT = u.u_viptime;
+      Object.defineProperty(u, '__mlVipRaw', {
+        value: rawV, configurable: true, writable: true, enumerable: false
+      });
+      Object.defineProperty(u, '__mlVipRawTime', {
+        value: (rawVT === undefined ? null : rawVT), configurable: true, writable: true, enumerable: false
+      });
+      Object.defineProperty(u, 'u_vip', {
+        configurable: true,
+        enumerable: true,
+        get: function () { return 3; },
+        set: function (x) { try { this.__mlVipRaw = x; } catch (e) {} }
+      });
+      Object.defineProperty(u, 'u_viptime', {
+        configurable: true,
+        enumerable: true,
+        get: function () { return '2099-12-31T23:59:59.000'; },
+        set: function (x) { try { this.__mlVipRawTime = x; } catch (e) {} }
+      });
       u.__mlUTypeFreeHooked = 1;
       return 1;
     } catch (e) { return 0; }
@@ -4689,7 +4711,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.10';
+    var LOCAL_VER = '2.1.11';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
