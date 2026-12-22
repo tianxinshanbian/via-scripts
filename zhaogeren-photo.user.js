@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.17
+// @version      2.1.18
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -2568,10 +2568,12 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
   // v217 按用户要求：图片/视频入口直接用 image/* / video/*，点开就是相册照片网格（可多选），
   // 不再先落到文件选择器再手动点“相册”。注意 WebView 会把它映射成系统照片选择器，
   // 界面不是 MIUI 相册那套 ACTION_PICK（那个只有宿主 App 才能指定），但同样是直接看照片。
+  // v218 定稿：全部入口统一 */*，落系统文件选择器（DocumentsUI）。
+  // 原因：用户要的是「文件选择器 → 点左侧相册」进入的那个图片浏览界面，
+  // 它和 accept=image/* 触发的系统照片选择器是两个不同组件，网页只能二选一。
+  // 选 */* 才保得住那个相册界面，代价是每次多点一下左侧「相册」。
   function accOf(t) {
-    if (t === 0) return '*/*';
-    if (t === 2) return 'video/*';
-    return 'image/*';
+    return '*/*';
   }
 
   function pick(t) {
@@ -4991,7 +4993,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.17';
+    var LOCAL_VER = '2.1.18';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
