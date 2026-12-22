@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Via 桥探测</title>
+<style>
+body{margin:0;padding:14px 12px 40px;background:#0f1013;color:#e8e8ea;font:14px/1.7 system-ui,sans-serif}
+h2{font-size:16px;margin:0 0 10px}
+pre{white-space:pre-wrap;word-break:break-all;font:12.5px/1.65 ui-monospace,Consolas,monospace;background:#15171c;border:1px solid #23252b;border-radius:10px;padding:12px;color:#c9d3e0;margin:0}
+.k{color:#f0d98a}
+</style>
+</head>
+<body>
+<h2>Via 桥探测 · 只读，不用点</h2>
+<pre id="out">探测中…</pre>
+<script>
+var L = [];
+function add(k, v) { L.push(k + ': ' + v); }
+add('UA', navigator.userAgent);
+add('platform', navigator.platform || '-');
+
+var cands = ['via', 'Via', 'VIA', 'android', 'Android', 'nativeBridge', 'NativeBridge',
+  'WebViewJavascriptBridge', '_via', 'viaBridge', 'jsBridge', 'JsBridge',
+  'app', 'App', 'hostApp', 'bridge', 'Bridge', 'mlNative', 'AnonMsg'];
+cands.forEach(function (k) {
+  try {
+    var v = window[k];
+    if (v === undefined) { add('window.' + k, 'undefined'); return; }
+    var t = typeof v;
+    var keys = '';
+    if (v && (t === 'object' || t === 'function')) {
+      try { keys = Object.getOwnPropertyNames(v).filter(function (n) { return n !== 'length' && n !== 'name' && n !== 'prototype' && n !== 'caller' && n !== 'arguments'; }).join(', '); } catch (e) { keys = '?'; }
+    }
+    add('window.' + k, t + (keys ? '  →  ' + keys : ''));
+  } catch (e) { add('window.' + k, 'err'); }
+});
+
+/* 扫 window 上所有像桥的名字 */
+var hits = [];
+try {
+  for (var k2 in window) {
+    if (typeof k2 !== 'string') continue;
+    if (/^(via|android|native|bridge|jsbridge|app)/i.test(k2) && k2 !== 'name' && k2 !== 'length') {
+      hits.push(k2 + '(' + typeof window[k2] + ')');
+    }
+  }
+} catch (e) {}
+add('名字像桥的属性', hits.length ? hits.join(' , ') : '无');
+
+add('showOpenFilePicker', typeof window.showOpenFilePicker);
+add('showSaveFilePicker', typeof window.showSaveFilePicker);
+add('navigator.canShare', typeof navigator.canShare);
+add('navigator.share', typeof navigator.share);
+add('navigator.contacts', typeof navigator.contacts);
+add('crossOriginIsolated', String(window.crossOriginIsolated));
+add('最终 URL', location.href);
+
+document.getElementById('out').textContent = L.join('\n');
+</script>
+</body>
+</html>
