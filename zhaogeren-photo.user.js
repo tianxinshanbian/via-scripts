@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.20
+// @version      2.1.21
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -2578,7 +2578,11 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
   // 而一旦带上 image/* 等类型串，WebView 会改走照片选择器/文件选择器，界面就变了。
   // 所以这里把 accept 置空（等价于没写 accept 属性），争取拿到与站点原生一致的那条路径。
   function accOf(t) {
-    return '';
+    /* v221 真机探针结论：accept 为具体 MIME 时 Via 走相册那套界面；
+       accept 为空 / *\/* 时固定落 Android DocumentsUI「打开文档」 */
+    if (t === 1) return 'image/*';
+    if (t === 2) return 'video/*';
+    return 'image/*,video/*';
   }
 
   function pick(t) {
@@ -2589,6 +2593,7 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
     inp.id = '__mlEuInput';
     var _acc = accOf(t);
     if (_acc) inp.accept = _acc; else inp.removeAttribute('accept');
+    if (!inp.getAttribute('accept')) inp.setAttribute('accept', 'image/*,video/*');
     inp.multiple = true;
     inp.style.cssText = 'display:none';
     inp.onchange = function () {
@@ -5025,7 +5030,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.20';
+    var LOCAL_VER = '2.1.21';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
