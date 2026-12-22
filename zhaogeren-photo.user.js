@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.6
+// @version      2.1.7
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -3950,10 +3950,11 @@ window.__mlLeaveScan=mlScan;
 
 ;
 /* ---- 6. 表情工具条 ---- */
-/* 网页端专用：表情工具条（排序 / 上传 / 见习解锁）
+/* 网页端专用：表情工具条（排序 / 上传）
    原 App 里这些入口由 Java 侧长按或顶部栏原生按钮提供，网页端没有。
-   为避免常驻三个按钮挡住聊天内容，这里收成一个 ⋯ 主图标：
-   点一下，三项沿弧线围绕主图标展开（像卫星绕中心），点任一项或点空白处收起。 */
+   为避免常驻按钮挡住聊天内容，这里收成一个 ⋯ 主图标：
+   点一下，两项沿弧线围绕主图标展开（像卫星绕中心），点任一项或点空白处收起。
+   v2.1.7：见习已改为固定放行（等价 App v233），故移除「见习」子项。 */
 (function () {
   if (window.__mlWebTools) return;
   window.__mlWebTools = 1;
@@ -3962,7 +3963,7 @@ window.__mlLeaveScan=mlScan;
 
   /* 环绕参数：半径与各按钮的展开角度（0°=正左，90°=正上） */
   var R = 90;
-  var ANG = { '__mlToolSort': 14, '__mlToolUp': 50, '__mlToolFree': 86 };
+  var ANG = { '__mlToolSort': 22, '__mlToolUp': 68 };
 
   function tip(t) { if (window.__mlToast) window.__mlToast(t); }
 
@@ -4056,26 +4057,10 @@ window.__mlLeaveScan=mlScan;
       } else tip('表情库未就绪，请稍后再试');
     }));
 
-    var freeBtn = mk('__mlToolFree', '见习·开', '见习解锁（关注/发言）开 / 关', function () {
-      if (window.__mlUTypeFreeApi) window.__mlUTypeFreeApi.toggle();
-      else window.__mlUTypeFree = (window.__mlUTypeFree === false);
-      var on = window.__mlUTypeFree !== false;
-      freeBtn.textContent = on ? '见习·开' : '见习·关';
-      freeBtn.style.color = on ? '#ffd24d' : '#8f9499';
-      freeBtn.style.borderColor = on ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.08)';
-      tip(on ? '见习解锁：已开启' : '见习解锁：已关闭（恢复真实身份）');
-    });
-    if (window.__mlUTypeFree === false) {
-      freeBtn.textContent = '见习·关';
-      freeBtn.style.color = '#8f9499';
-      freeBtn.style.borderColor = 'rgba(255,255,255,.08)';
-    }
-    group.appendChild(freeBtn);
-
     main = document.createElement('div');
     main.id = '__mlToolMain';
     main.textContent = '⋯';
-    main.title = '更多工具：表情排序 / 上传表情 / 见习解锁';
+    main.title = '更多工具：表情排序 / 上传表情';
     main.style.cssText = 'position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%;' +
       'display:flex;align-items:center;justify-content:center;background:rgba(38,33,22,.96);' +
       'color:#ffd24d;font-size:20px;font-weight:700;line-height:1;' +
@@ -4130,15 +4115,17 @@ window.__mlLeaveScan=mlScan;
    让那些前端短路判断全部落到"正式用户"分支。原始值保存在 __mlUTypeRaw，
    随时可原样恢复。
 
-   与会员开关（__mlChatMemberBypass）完全独立：
-     window.__mlUTypeFree = false  → 立刻恢复真实 u_type，无需刷新。
+   与会员开关（__mlChatMemberBypass）完全独立。
+   v2.1.7 起改为固定放行（等价 App v233）：不再提供关掉的开关，
+   __mlUTypeFree 恒为 true，off/toggle 仅保留接口形状。
    与 v162 的 lockUType 兼容：若它已经包过一层，这里读它的 __mlUTypeReal 作为真值。 */
 (function () {
   if (window.__mlUTypeFreeLock) return;
   window.__mlUTypeFreeLock = 1;
-  if (window.__mlUTypeFree === undefined) window.__mlUTypeFree = true;
+  window.__mlUTypeFree = true;
 
-  function isOn() { return window.__mlUTypeFree !== false; }
+  /* v2.1.7 固定放行：不再读开关，与 App v233 规则一致 */
+  function isOn() { return true; }
 
   function realOf(u) {
     if (!u) return 0;
@@ -4216,8 +4203,8 @@ window.__mlLeaveScan=mlScan;
   window.__mlUTypeFreeApi = {
     scan: scan,
     on: function () { window.__mlUTypeFree = true; return this.status(); },
-    off: function () { window.__mlUTypeFree = false; return this.status(); },
-    toggle: function () { window.__mlUTypeFree = (window.__mlUTypeFree === false); return this.status(); },
+    off: function () { return this.status(); },
+    toggle: function () { return this.status(); },
     status: function () {
       var s = { switchOn: isOn(), hooked: 0, current: null, raw: null };
       try {
@@ -4690,7 +4677,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.6';
+    var LOCAL_VER = '2.1.7';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
