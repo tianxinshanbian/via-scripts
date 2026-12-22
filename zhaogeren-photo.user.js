@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.11
+// @version      2.1.12
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -4263,6 +4263,90 @@ window.__mlLeaveScan=mlScan;
 })();
 
 ;
+/* ---- 8. 年龄滑块下限放开（16 -> 1） ---- */
+/* ================= 年龄滑块下限放开（16 -> 1） =================
+   站点把年龄做成了模板静态常量：["min","16","max","60",...]
+   （出现两处：注册后「完善资料」页、我的→编辑资料弹窗）
+   这里在运行时把该滑块的 min 改成 1，并把内部 input[type=range] 一起放开。
+   只命中 min=16 的年龄滑块，其它 range 不动。 */
+(function () {
+    'use strict';
+    if (window.__mlAgeMin1Installed) return;
+    window.__mlAgeMin1Installed = 1;
+
+    var NEW_MIN = 1;
+    var isAge = function (el) {
+        try {
+            return el.getAttribute('min') === '16' &&
+                   (el.getAttribute('max') === '60' || el.getAttribute('max') === '99');
+        } catch (e) { return false; }
+    };
+
+    function fixOne(el) {
+        if (!el || el.__mlAgeFixed) return;
+        if (!isAge(el)) return;
+        el.__mlAgeFixed = 1;
+        try { el.setAttribute('min', String(NEW_MIN)); } catch (e) {}
+        try { el.min = NEW_MIN; } catch (e) {}
+        // Stencil 组件内部真实滑块
+        var apply = function () {
+            var ins = [];
+            try { ins = el.querySelectorAll('input[type=range]'); } catch (e) {}
+            for (var i = 0; i < ins.length; i++) {
+                try {
+                    ins[i].min = String(NEW_MIN);
+                    ins[i].setAttribute('min', String(NEW_MIN));
+                } catch (e) {}
+            }
+        };
+        apply();
+        // 组件可能异步渲染内部 input，再补两次
+        setTimeout(apply, 120);
+        setTimeout(apply, 600);
+    }
+
+    function scan(root) {
+        var all = [];
+        try { all = (root || document).querySelectorAll('ion-range'); } catch (e) { return; }
+        for (var i = 0; i < all.length; i++) fixOne(all[i]);
+    }
+
+    // 首轮 + 短轮询（覆盖弹窗/页面异步创建）
+    var tick = 0;
+    var timer = setInterval(function () {
+        scan(document);
+        if (++tick >= 20) clearInterval(timer);
+    }, 400);
+    scan(document);
+
+    // DOM 变化时补
+    try {
+        var mo = new MutationObserver(function (ms) {
+            for (var i = 0; i < ms.length; i++) {
+                var n = ms[i];
+                if (n.addedNodes && n.addedNodes.length) scan(document);
+            }
+        });
+        mo.observe(document.documentElement, { childList: true, subtree: true });
+    } catch (e) {}
+
+    window.__mlAgeMinApi = {
+        scan: function () { scan(document); return true; },
+        status: function () {
+            var out = [];
+            try {
+                var all = document.querySelectorAll('ion-range');
+                for (var i = 0; i < all.length; i++) {
+                    out.push({ min: all[i].getAttribute('min'), max: all[i].getAttribute('max') });
+                }
+            } catch (e) {}
+            return { installed: 1, newMin: NEW_MIN, ranges: out };
+        }
+    };
+})();
+;
+
+;
 } catch (e) { try { console.warn('[ml] init error', e); } catch (x) {} }
 }
 if (!IS_ZG) {
@@ -4711,7 +4795,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.11';
+    var LOCAL_VER = '2.1.12';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
