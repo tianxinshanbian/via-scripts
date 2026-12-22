@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Via 命令通道测试</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:12px 10px 44px;background:#0f1013;color:#e8e8ea;font:14px/1.6 system-ui,sans-serif}
+h2{font-size:16px;margin:0 0 6px}
+.tip{font-size:12.5px;color:#8b8f99;margin:0 0 14px}
+.sec{font-size:13px;color:#8aa0c8;margin:16px 0 8px}
+.case{border:1px solid #23252b;border-radius:10px;padding:9px 11px;margin-bottom:9px;background:#15171c}
+.name{font-size:13px;color:#f0d98a;word-break:break-all;margin-bottom:7px}
+button{width:100%;padding:10px;border:0;border-radius:8px;background:#2a2d35;color:#fff;font-size:14px}
+button:active{background:#3a3e48}
+.res{font-size:12px;color:#7f8794;margin-top:6px;min-height:16px;word-break:break-all}
+.ok{color:#9fe0a3}.bad{color:#ffb0a8}
+</style>
+</head>
+<body>
+<h2>Via 命令通道测试</h2>
+<p class="tip">每点一个，看是否跳出扫一扫 / 相册 / 别的页面。没反应就是这条不通。</p>
+<div id="list"></div>
+<script>
+var list = document.getElementById('list');
+function sec(t){ var d=document.createElement('div'); d.className='sec'; d.textContent=t; list.appendChild(d); }
+function add(title, fn) {
+  var box=document.createElement('div'); box.className='case';
+  var nm=document.createElement('div'); nm.className='name'; nm.textContent=title;
+  var btn=document.createElement('button'); btn.textContent='触发';
+  var res=document.createElement('div'); res.className='res'; res.textContent='未测试';
+  btn.onclick=function(){
+    res.className='res'; res.textContent='已调用…';
+    try { var r = fn(res); if (r !== undefined) res.textContent = '返回: ' + String(r).slice(0,80); }
+    catch(e){ res.className='res bad'; res.textContent='抛错: ' + (e && e.message); }
+  };
+  box.appendChild(nm); box.appendChild(btn); box.appendChild(res); list.appendChild(box);
+}
+
+sec('A. via.cmd(命令名)');
+['scan','scanner','qrcode','qr','openScan','pickImage','pick','gallery','album'].forEach(function(cmd){
+  add("via.cmd('" + cmd + "')", function(){ return window.via.cmd(cmd); });
+});
+
+sec('B. via.cmd(命令名, 参数)');
+add("via.cmd('scan','')", function(){ return window.via.cmd('scan',''); });
+add("via.cmd('toast','测试成功')", function(){ return window.via.cmd('toast','测试成功'); });
+
+sec('C. via.postMessage');
+add("via.postMessage('scan')", function(){ return window.via.postMessage('scan'); });
+add("via.postMessage({cmd:'scan'})", function(){ return window.via.postMessage(JSON.stringify({cmd:'scan'})); });
+add("via2.postMessage('scan')", function(){ return window.via2.postMessage('scan'); });
+
+sec('D. via:// 协议');
+['via://scan','via://scanner','via://qrcode'].forEach(function(u){
+  add("location.href = '" + u + "'", function(res){ res.textContent='跳转中…'; location.href=u; });
+});
+</script>
+</body>
+</html>
