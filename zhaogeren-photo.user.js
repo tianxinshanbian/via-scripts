@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.7
+// @version      2.1.8
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -1409,14 +1409,14 @@ try{
       u.__mlMemberLock=1;
     }catch(e){}
   }
-  // v162 锁定 u_type=1（正式用户，绕过见习 probation 外层 u_type>0 门控）；原始值备份，关会员开关恢复。
+  // v2.1.8 固定放行：u_type 恒为 1（等价 App v233），不再随会员开关变化；原始值仍备份在 __mlUTypeReal。
   function lockUType(u){
     if(!u||typeof u!=="object"||u.__mlUTypeLock===1)return;
     try{
       var rv=(u.u_type===undefined?0:u.u_type);
       Object.defineProperty(u,"__mlUTypeReal",{value:rv,configurable:true,writable:true,enumerable:false});
       Object.defineProperty(u,"u_type",{configurable:true,enumerable:true,
-        get:function(){return on()?1:(this.__mlUTypeReal||0);},
+        get:function(){return 1;},
         set:function(x){try{this.__mlUTypeReal=x;}catch(e){}}
       });
       u.__mlUTypeLock=1;
@@ -4677,7 +4677,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.7';
+    var LOCAL_VER = '2.1.8';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
