@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.15
+// @version      2.1.16
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -2562,11 +2562,11 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
   // 浏览器把它当整体字符串去构造 Intent，系统匹配不到相册 Activity，点了就静默失败。
   // 另外 input 不再放到视口外、不再 opacity:0（改用标准 display:none），
   // onchange 里也不再立刻 remove（chooser 回调晚到会把 files 丢掉），改延迟 200ms 移除。
+  // v216 按用户要求与 App 对齐：所有入口统一 */*，落系统 DocumentsUI（“请选择项目”）。
+  // 不再用 image/* / video/*，因为 Android 13+ 的 WebView 会把它们自动升级成
+  // 系统照片选择器（提示“此应用只能访问您选择的照片”），界面与 App 不一致。
   function accOf(t) {
-    if (t === 0) return '*/*';
-    if (t === 1) return 'image/*';
-    if (t === 2) return 'video/*';
-    return 'image/*';
+    return '*/*';
   }
 
   function pick(t) {
@@ -4986,7 +4986,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.15';
+    var LOCAL_VER = '2.1.16';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
