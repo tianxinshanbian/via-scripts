@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.3
+// @version      2.1.4
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -3962,7 +3962,7 @@ window.__mlLeaveScan=mlScan;
 
   function tip(t) { if (window.__mlToast) window.__mlToast(t); }
 
-  function mk(id, text, title, cb) {
+  function mk(id, text, title, cb, longCb) {
     var b = document.createElement('div');
     b.id = id;
     b.textContent = text;
@@ -3972,10 +3972,28 @@ window.__mlLeaveScan=mlScan;
       'font-weight:700;border:1px solid rgba(255,255,255,.16);' +
       'box-shadow:0 3px 10px rgba(0,0,0,.42);margin-top:9px;cursor:pointer;' +
       '-webkit-user-select:none;user-select:none;';
+    /* v214 长按支持：500ms 触发 longCb，并吞掉随后的 click */
+    var longFired = false, timer = null;
+    function clearT() { if (timer) { clearTimeout(timer); timer = null; } }
     b.onclick = function (e) {
       e.preventDefault(); e.stopPropagation();
+      if (longFired) { longFired = false; return; }
       try { cb(); } catch (err) { tip('打开失败: ' + (err && err.message)); }
     };
+    if (longCb) {
+      var st = function () {
+        clearT(); longFired = false;
+        timer = setTimeout(function () { timer = null; longFired = true; try { longCb(); } catch (err) {} }, 500);
+      };
+      var en = function () { clearT(); };
+      b.addEventListener('touchstart', st, { passive: true });
+      b.addEventListener('touchmove', en, { passive: true });
+      b.addEventListener('touchend', en);
+      b.addEventListener('touchcancel', en);
+      b.addEventListener('mousedown', st);
+      b.addEventListener('mouseup', en);
+      b.addEventListener('mouseleave', en);
+    }
     return b;
   }
 
@@ -4006,9 +4024,14 @@ window.__mlLeaveScan=mlScan;
       else tip('排序面板未就绪，请稍后再试');
     }));
 
-    group.appendChild(mk('__mlToolUp', '⇧', '上传表情到表情库', function () {
+    group.appendChild(mk('__mlToolUp', '⇧', '上传表情：点=相册网格，长按=完整文件浏览（含相册/下载/SD卡来源）', function () {
       if (window.__mlEmojiCollect && window.__mlEmojiCollect.pick) window.__mlEmojiCollect.pick();
       else tip('表情库未就绪，请稍后再试');
+    }, function () {
+      if (window.__mlEmojiCollect && window.__mlEmojiCollect.pick) {
+        window.__mlEmojiCollect.pick(0);
+        tip('已切到完整文件浏览：左侧可选相册 / 下载 / 存储卡');
+      } else tip('表情库未就绪，请稍后再试');
     }));
 
     var freeBtn = mk('__mlToolFree', '⚡', '见习解锁（关注/发言）开 / 关', function () {
@@ -4639,7 +4662,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.3';
+    var LOCAL_VER = '2.1.4';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
