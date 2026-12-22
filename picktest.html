@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Via 文件选择器探针</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:14px 12px 40px;background:#0f1013;color:#e8e8ea;font:15px/1.6 system-ui,-apple-system,"PingFang SC",sans-serif}
+h2{font-size:17px;margin:0 0 4px}
+.tip{font-size:12.5px;color:#8b8f99;margin:0 0 14px}
+.case{border:1px solid #23252b;border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#15171c}
+.name{font-size:13.5px;color:#f0d98a;word-break:break-all;margin-bottom:8px}
+.row{display:flex;gap:8px;align-items:center}
+button{flex:1;padding:9px 10px;border:0;border-radius:8px;background:#2a2d35;color:#fff;font-size:14px}
+button:active{background:#3a3e48}
+.res{font-size:12.5px;color:#7f8794;margin-top:7px;min-height:18px}
+.ok{color:#9fe0a3}
+.bad{color:#ffb0a8}
+</style>
+</head>
+<body>
+<h2>Via 文件选择器探针</h2>
+<p class="tip">逐个点“触发”，记下弹出的界面标题：出现「打开文档」= A；出现「请选择项目」= B；出现「此应用只能访问您选择的照片」= C；其他就照抄标题。选完或取消回来，这里会记录结果。</p>
+<div id="list"></div>
+<script>
+var CASES = [
+  ['无 accept（removeAttribute）', null, false],
+  ['accept="" 空串', '', false],
+  ['accept="image/*"', 'image/*', false],
+  ['accept="image/*" + multiple', 'image/*', true],
+  ['accept="image/*,video/*"', 'image/*,video/*', false],
+  ['accept="*/*"', '*/*', false],
+  ['accept="video/*"', 'video/*', false],
+  ['accept="image/jpeg,image/png"', 'image/jpeg,image/png', false]
+];
+
+var list = document.getElementById('list');
+
+CASES.forEach(function (c, idx) {
+  var box = document.createElement('div');
+  box.className = 'case';
+  var nm = document.createElement('div');
+  nm.className = 'name';
+  nm.textContent = (idx + 1) + '. ' + c[0];
+  var row = document.createElement('div');
+  row.className = 'row';
+  var btn = document.createElement('button');
+  btn.textContent = '触发';
+  var res = document.createElement('div');
+  res.className = 'res';
+  res.textContent = '未测试';
+  row.appendChild(btn);
+  box.appendChild(nm);
+  box.appendChild(row);
+  box.appendChild(res);
+  list.appendChild(box);
+
+  btn.onclick = function () {
+    var t0 = Date.now();
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    if (c[1] === null) { inp.removeAttribute('accept'); }
+    else { inp.setAttribute('accept', c[1]); }
+    if (c[2]) inp.multiple = true;
+    inp.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;';
+    document.body.appendChild(inp);
+    res.className = 'res';
+    res.textContent = '已触发，选择器应已弹出…';
+    inp.onchange = function () {
+      var n = inp.files ? inp.files.length : 0;
+      var dt = Date.now() - t0;
+      res.className = 'res ok';
+      res.textContent = '返回：选中 ' + n + ' 个，耗时 ' + Math.round(dt / 1000) + 's';
+      setTimeout(function () { try { inp.remove(); } catch (e) {} }, 500);
+    };
+    inp.oncancel = function () {
+      res.className = 'res bad';
+      res.textContent = '返回：已取消（耗时 ' + Math.round((Date.now() - t0) / 1000) + 's）';
+      setTimeout(function () { try { inp.remove(); } catch (e) {} }, 500);
+    };
+    setTimeout(function () { inp.click(); }, 30);
+  };
+});
+</script>
+</body>
+</html>
