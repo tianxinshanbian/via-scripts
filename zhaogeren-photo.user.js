@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.5
+// @version      2.1.6
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -3952,13 +3952,17 @@ window.__mlLeaveScan=mlScan;
 /* ---- 6. 表情工具条 ---- */
 /* 网页端专用：表情工具条（排序 / 上传 / 见习解锁）
    原 App 里这些入口由 Java 侧长按或顶部栏原生按钮提供，网页端没有。
-   为避免常驻三个圆钮挡住聊天内容，这里收成一个 ⋯ 主按钮：
-   点一下展开三项，点任一项后自动收起，点空白处也收起。 */
+   为避免常驻三个按钮挡住聊天内容，这里收成一个 ⋯ 主图标：
+   点一下，三项沿弧线围绕主图标展开（像卫星绕中心），点任一项或点空白处收起。 */
 (function () {
   if (window.__mlWebTools) return;
   window.__mlWebTools = 1;
 
   var box = null, group = null, main = null, isOpen = false;
+
+  /* 环绕参数：半径与各按钮的展开角度（0°=正左，90°=正上） */
+  var R = 90;
+  var ANG = { '__mlToolSort': 14, '__mlToolUp': 50, '__mlToolFree': 86 };
 
   function tip(t) { if (window.__mlToast) window.__mlToast(t); }
 
@@ -3967,14 +3971,17 @@ window.__mlLeaveScan=mlScan;
     b.id = id;
     b.textContent = text;
     b.title = title;
-    b.style.cssText = 'height:30px;padding:0 13px;border-radius:15px;display:flex;align-items:center;' +
+    b.style.cssText = 'position:absolute;left:50%;top:50%;' +
+      'height:30px;padding:0 13px;border-radius:15px;display:flex;align-items:center;' +
       'justify-content:center;background:rgba(24,24,28,.93);color:#ffd24d;font-size:12.5px;' +
       'font-weight:600;letter-spacing:.5px;white-space:nowrap;line-height:1;flex:none;' +
       'font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;' +
       'border:1px solid rgba(255,255,255,.16);' +
-      'box-shadow:0 3px 10px rgba(0,0,0,.42);margin-top:8px;cursor:pointer;' +
-      '-webkit-user-select:none;user-select:none;';
-    /* v214 长按支持：500ms 触发 longCb，并吞掉随后的 click */
+      'box-shadow:0 3px 10px rgba(0,0,0,.42);cursor:pointer;' +
+      'opacity:0;pointer-events:none;transform:translate(-50%,-50%) scale(.25);' +
+      'transition:transform .26s cubic-bezier(.2,.9,.3,1.15),opacity .16s ease,color .15s ease;' +
+      '-webkit-user-select:none;user-select:none;will-change:transform,opacity;';
+    /* 长按支持：500ms 触发 longCb，并吞掉随后的 click */
     var longFired = false, timer = null;
     function clearT() { if (timer) { clearTimeout(timer); timer = null; } }
     b.onclick = function (e) {
@@ -3999,27 +4006,40 @@ window.__mlLeaveScan=mlScan;
     return b;
   }
 
+  function posFor(el, open) {
+    var deg = ANG[el.id] != null ? ANG[el.id] : 50;
+    var rad = deg * Math.PI / 180;
+    var x = -R * Math.cos(rad), y = -R * Math.sin(rad);
+    if (!open) { x = 0; y = 0; }
+    el.style.transform = 'translate(-50%,-50%) translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) ' +
+      (open ? 'scale(1)' : 'scale(.25)');
+    el.style.opacity = open ? '1' : '0';
+    el.style.pointerEvents = open ? 'auto' : 'none';
+  }
+
   function apply(v) {
     isOpen = !!v;
     if (!group || !main) return;
-    group.style.opacity = isOpen ? '1' : '0';
-    group.style.pointerEvents = isOpen ? 'auto' : 'none';
-    group.style.transform = isOpen ? 'translateY(0) scale(1)' : 'translateY(10px) scale(.9)';
+    var kids = group.children;
+    for (var i = 0; i < kids.length; i++) {
+      kids[i].style.transitionDelay = isOpen ? (i * 45) + 'ms' : '0ms';
+      posFor(kids[i], isOpen);
+    }
     main.textContent = isOpen ? '×' : '⋯';
     main.style.fontSize = isOpen ? '22px' : '20px';
+    main.style.background = isOpen ? 'rgba(58,45,18,.97)' : 'rgba(38,33,22,.96)';
   }
 
   function build() {
     if (box && box.isConnected) return;
     box = document.createElement('div');
     box.id = '__mlWebTools';
-    box.style.cssText = 'position:fixed;right:8px;bottom:200px;z-index:2147481900;' +
-      'display:flex;flex-direction:column;align-items:flex-end;';
+    box.style.cssText = 'position:fixed;right:10px;bottom:200px;width:44px;height:44px;' +
+      'z-index:2147481900;';
 
     group = document.createElement('div');
     group.id = '__mlToolGroup';
-    group.style.cssText = 'display:flex;flex-direction:column;align-items:flex-end;' +
-      'transition:opacity .18s ease,transform .18s ease;transform-origin:bottom right;';
+    group.style.cssText = 'position:absolute;left:0;top:0;width:44px;height:44px;';
 
     group.appendChild(mk('__mlToolSort', '排序', '表情排序 / 批量删除', function () {
       if (window.__mlPinUI && window.__mlPinUI.open) window.__mlPinUI.open();
@@ -4041,21 +4061,27 @@ window.__mlLeaveScan=mlScan;
       else window.__mlUTypeFree = (window.__mlUTypeFree === false);
       var on = window.__mlUTypeFree !== false;
       freeBtn.textContent = on ? '见习·开' : '见习·关';
-      freeBtn.style.opacity = on ? '1' : '.55';
+      freeBtn.style.color = on ? '#ffd24d' : '#8f9499';
+      freeBtn.style.borderColor = on ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.08)';
       tip(on ? '见习解锁：已开启' : '见习解锁：已关闭（恢复真实身份）');
     });
-    if (window.__mlUTypeFree === false) { freeBtn.textContent = '见习·关'; freeBtn.style.opacity = '.55'; }
+    if (window.__mlUTypeFree === false) {
+      freeBtn.textContent = '见习·关';
+      freeBtn.style.color = '#8f9499';
+      freeBtn.style.borderColor = 'rgba(255,255,255,.08)';
+    }
     group.appendChild(freeBtn);
 
     main = document.createElement('div');
     main.id = '__mlToolMain';
     main.textContent = '⋯';
     main.title = '更多工具：表情排序 / 上传表情 / 见习解锁';
-    main.style.cssText = 'width:44px;height:44px;border-radius:50%;display:flex;align-items:center;' +
-      'justify-content:center;background:rgba(38,33,22,.96);color:#ffd24d;font-size:20px;' +
-      'font-weight:700;line-height:1;border:1px solid rgba(255,210,77,.42);' +
-      'box-shadow:0 4px 14px rgba(0,0,0,.5);cursor:pointer;margin-top:9px;' +
-      '-webkit-user-select:none;user-select:none;transition:background .15s ease,transform .15s ease;';
+    main.style.cssText = 'position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%;' +
+      'display:flex;align-items:center;justify-content:center;background:rgba(38,33,22,.96);' +
+      'color:#ffd24d;font-size:20px;font-weight:700;line-height:1;' +
+      'border:1px solid rgba(255,210,77,.42);box-shadow:0 4px 14px rgba(0,0,0,.5);' +
+      'cursor:pointer;-webkit-user-select:none;user-select:none;' +
+      'transition:background .15s ease,transform .15s ease;';
     main.onclick = function (e) {
       e.preventDefault(); e.stopPropagation();
       apply(!isOpen);
@@ -4664,7 +4690,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.5';
+    var LOCAL_VER = '2.1.6';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
