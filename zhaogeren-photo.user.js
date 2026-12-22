@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.0
+// @version      2.1.1
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -4562,6 +4562,19 @@ window.__mlLeaveScan=mlScan;
       else tip('表情库未就绪，请稍后再试');
     }));
 
+    var freeBtn = mk('__mlToolFree', '⚡', '见习解锁（关注/发言）开 / 关', function () {
+      var r = window.__mlUTypeFreeApi
+        ? window.__mlUTypeFreeApi.toggle()
+        : { switchOn: (window.__mlUTypeFree = window.__mlUTypeFree === false) };
+      var on = window.__mlUTypeFree !== false;
+      freeBtn.textContent = on ? '⚡' : '⚪';
+      freeBtn.style.opacity = on ? '1' : '.55';
+      tip(on ? '见习解锁：已开启' : '见习解锁：已关闭（恢复真实身份）');
+      return r;
+    });
+    if (window.__mlUTypeFree === false) { freeBtn.textContent = '⚪'; freeBtn.style.opacity = '.55'; }
+    box.appendChild(freeBtn);
+
     document.body.appendChild(box);
   }
 
@@ -4577,6 +4590,128 @@ window.__mlLeaveScan=mlScan;
     tick();
   }, 1200);
   tick();
+})();
+
+;
+/* ---- 7. 见习解锁（u_type>0 门控：关注/发言/发图/礼物） ---- */
+/* 网页端专用：见习（probation）解锁
+   站点前端所有「见习限制」都压在同一个条件上：cache.UserInfo.u_type > 0。
+   u_type=0（见习）时，关注、发消息、发图、发语音、礼物等入口全部走
+   this.pba.Tips("app.probation.refuse")，请求根本不会发出。
+
+   本模块只做一件事：把 UserInfo.u_type 的「读取值」在开关打开时稳定返回 1，
+   让那些前端短路判断全部落到"正式用户"分支。原始值保存在 __mlUTypeRaw，
+   随时可原样恢复。
+
+   与会员开关（__mlChatMemberBypass）完全独立：
+     window.__mlUTypeFree = false  → 立刻恢复真实 u_type，无需刷新。
+   与 v162 的 lockUType 兼容：若它已经包过一层，这里读它的 __mlUTypeReal 作为真值。 */
+(function () {
+  if (window.__mlUTypeFreeLock) return;
+  window.__mlUTypeFreeLock = 1;
+  if (window.__mlUTypeFree === undefined) window.__mlUTypeFree = true;
+
+  function isOn() { return window.__mlUTypeFree !== false; }
+
+  function realOf(u) {
+    if (!u) return 0;
+    if (u.__mlUTypeRaw !== undefined) return u.__mlUTypeRaw;
+    if (u.__mlUTypeReal !== undefined) return u.__mlUTypeReal;
+    return 0;
+  }
+
+  function patch(u) {
+    if (!u || typeof u !== 'object') return 0;
+    if (u.__mlUTypeFreeHooked === 1) return 0;
+    try {
+      var raw = u.u_type;
+      if (raw === undefined || raw === null) raw = 0;
+      Object.defineProperty(u, '__mlUTypeRaw', {
+        value: raw, configurable: true, writable: true, enumerable: false
+      });
+      Object.defineProperty(u, 'u_type', {
+        configurable: true,
+        enumerable: true,
+        get: function () {
+          if (isOn()) return 1;
+          return realOf(this);
+        },
+        set: function (x) {
+          try { this.__mlUTypeRaw = x; } catch (e) {}
+        }
+      });
+      u.__mlUTypeFreeHooked = 1;
+      return 1;
+    } catch (e) { return 0; }
+  }
+
+  /* 扫描页面里所有 Angular 组件上下文，给每个 UserInfo 打补丁。
+     组件会被反复重建，所以命中不等于收工，仍需持续兜底扫描。 */
+  function scan() {
+    var n = 0;
+    try {
+      var els = document.querySelectorAll('*');
+      for (var i = 0; i < els.length; i++) {
+        var c = els[i].__ngContext__;
+        if (!Array.isArray(c)) continue;
+        for (var k = 0; k < c.length; k++) {
+          var v = c[k];
+          if (!v || typeof v !== 'object') continue;
+          if (v.cache && v.cache.UserInfo) n += patch(v.cache.UserInfo);
+          if (v.UserInfo && typeof v.UserInfo === 'object') n += patch(v.UserInfo);
+          if (v.userinfo && typeof v.userinfo === 'object' && 'u_type' in v.userinfo) {
+            n += patch(v.userinfo);
+          }
+        }
+      }
+    } catch (e) {}
+    return n;
+  }
+
+  var timer = null;
+  function schedule(delay) {
+    if (timer) return;
+    timer = setTimeout(function () {
+      timer = null;
+      try { scan(); } catch (e) {}
+    }, delay || 300);
+  }
+
+  try {
+    var mo = new MutationObserver(function () { schedule(400); });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+  } catch (e) {}
+
+  /* 兜底心跳：路由切换后 Angular 会换一批组件，靠它补扫 */
+  setInterval(function () { try { scan(); } catch (e) {} }, 3000);
+  schedule(600);
+
+  window.__mlUTypeFreeApi = {
+    scan: scan,
+    on: function () { window.__mlUTypeFree = true; return this.status(); },
+    off: function () { window.__mlUTypeFree = false; return this.status(); },
+    toggle: function () { window.__mlUTypeFree = (window.__mlUTypeFree === false); return this.status(); },
+    status: function () {
+      var s = { switchOn: isOn(), hooked: 0, current: null, raw: null };
+      try {
+        var els = document.querySelectorAll('*');
+        for (var i = 0; i < els.length; i++) {
+          var c = els[i].__ngContext__;
+          if (!Array.isArray(c)) continue;
+          for (var k = 0; k < c.length; k++) {
+            var v = c[k];
+            if (v && v.cache && v.cache.UserInfo) {
+              var u = v.cache.UserInfo;
+              s.hooked += (u.__mlUTypeFreeHooked === 1) ? 1 : 0;
+              s.current = u.u_type;
+              s.raw = realOf(u);
+            }
+          }
+        }
+      } catch (e) {}
+      return s;
+    }
+  };
 })();
 
 ;
@@ -5028,7 +5163,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.0';
+    var LOCAL_VER = '2.1.1';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
