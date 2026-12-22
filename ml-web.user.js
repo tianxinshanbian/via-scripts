@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         陌路 + 找人 · 网页增强
 // @namespace    ml.web
-// @version      2.0.0
+// @version      2.0.1
 // @description  合并版：陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 + 找人站(zhaogeren.chat)闪图直显看图 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -11,8 +11,8 @@
 // @match        *://*.zhaogeren.chat/*
 // @run-at       document-start
 // @grant        none
-// @updateURL    https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main/ml-web.user.js
-// @downloadURL  https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main/ml-web.user.js
+// @updateURL    https://tianxinshanbian.github.io/via-scripts/ml-web.user.js
+// @downloadURL  https://tianxinshanbian.github.io/via-scripts/ml-web.user.js
 // ==/UserScript==
 
 /* 由 build_merged.js 生成，勿手改。
@@ -5027,8 +5027,9 @@ if (!IS_ZG) {
    清单：version-mlweb.json / version-mlweb.js ；安装地址：ml-web.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.0.0';
+    var LOCAL_VER = '2.0.1';
     var BASES = [
+        'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
         'https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main'
     ];

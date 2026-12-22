@@ -1,1 +1,1 @@
-window.__VIA_UPD_MLWEB = {"version":"2.0.0","url":"https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main/ml-web.user.js","size":213152,"md5":"0d91bd8f2307819ebc76517fce56f75f","nas":"","updated_at":"2026-12-22 12:48:13"};
+window.__VIA_UPD_MLWEB = {"version":"2.0.1","url":"https://tianxinshanbian.github.io/via-scripts/ml-web.user.js","size":213167,"md5":"5fc05070042e812ff37b2770716ff3d6","nas":"","updated_at":"2026-12-22 12:55:43"};
