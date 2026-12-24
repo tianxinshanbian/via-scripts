@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.38
+// @version      2.1.39
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁·小黑屋自动学习·上传队列持久化断点续跑 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -15,7 +15,7 @@
 // @downloadURL  https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main/zhaogeren-photo.user.js
 // ==/UserScript==
 /* 由 build_merged.js 生成，勿手改。   陌路段来自 App 注入 JS 移植（浏览器能力替身见 __mlWebShim）；   找人段来自 zhaogeren-photo 1.1.0；两段按域名互斥运行。
-   2.1.0 起就地更新原「找人 · 照片直显」（同 name/namespace），不再新增脚本条目。 */(function () {'use strict';try{window.__mlVer='2.1.38';}catch(e){}var __HOST = location.hostname;var IS_ZG = /(^|\.)zhaogeren\.chat$/i.test(__HOST);/* ---------------- 陌路站 ---------------- */function __mlMain() {try {/* ================= 陌路站（27chat.me）功能合集 =================   1 媒体解锁/浏览/保存 · 2 表情面板六列 · 3 表情排序/批量删除/缩略图   4 表情库采集/上传 · 5 随机聊天离开倒计时解锁 · 6 网页端表情工具条   支付与金币相关模块保留原始结构，仅运行时跳过。 */window.__mlPayBypassInstalled = 1;window.__mlLetterPayInstalled = 1;window.__mlCoinLockInstalled = 1;window.__mlFakePayAll = 1;/* ===== 浏览器端原生能力替身：把 App 里的 AnonMsg 桥替换成纯网页实现 ===== */
+   2.1.0 起就地更新原「找人 · 照片直显」（同 name/namespace），不再新增脚本条目。 */(function () {'use strict';try{window.__mlVer='2.1.39';}catch(e){}var __HOST = location.hostname;var IS_ZG = /(^|\.)zhaogeren\.chat$/i.test(__HOST);/* ---------------- 陌路站 ---------------- */function __mlMain() {try {/* ================= 陌路站（27chat.me）功能合集 =================   1 媒体解锁/浏览/保存 · 2 表情面板六列 · 3 表情排序/批量删除/缩略图   4 表情库采集/上传 · 5 随机聊天离开倒计时解锁 · 6 网页端表情工具条   支付与金币相关模块保留原始结构，仅运行时跳过。 */window.__mlPayBypassInstalled = 1;window.__mlLetterPayInstalled = 1;window.__mlCoinLockInstalled = 1;window.__mlFakePayAll = 1;/* ===== 浏览器端原生能力替身：把 App 里的 AnonMsg 桥替换成纯网页实现 ===== */
 (function () {
   if (window.__mlWebShim) return;
   window.__mlWebShim = 1;
@@ -5365,13 +5365,26 @@ window.__mlLeaveScan=mlScan;
         ' · 上传程序读它：放进 D:\\al\\liaotian\\ 命名 _acct_full.json，或点程序里「导入下载目录凭证」', true);
     }));
 
-    /* v2.1.38：把凭证直接 POST 到 NAS 上的接收端（nas_recv.py），手机上一步备份到 NAS */
+    /* v2.1.39：优先直连飞牛 NAS（浏览器内置协议：WS 登录 + Trim-* 签名上传）
+       运行环境不具备 GM_xmlhttpRequest/WebCrypto 时，自动回落 NAS 侧接收端 nas_recv.py */
     var bNas = btn('传NAS', 'background:rgba(110,170,255,.16);border:1px solid rgba(120,180,255,.45);color:#a9c8ff;', function () {
       var c = cur();
       if (!c.user || !c.token) { setStatus('没取到当前凭证（User/Token 为空），先刷新页面再试', false); return; }
       var obj = { User: c.user, Token: c.token, Key: c.key, Mask: c.mask, Guide: c.guide, Site: c.site };
       var txt = JSON.stringify(obj, null, 2);
       var name = 'ml_acct_' + String(c.user).slice(0, 8) + '.json';
+
+      /* ---- 通道 A：直连飞牛 NAS（和 App 同一条路，不需要 NAS 上跑任何程序） ---- */
+      if (typeof window.__mlNasDirect === 'function' && window.__mlNasDirectAvailable && window.__mlNasDirectAvailable()) {
+        setStatus('正在直传飞牛 NAS …', true);
+        window.__mlNasDirect(name, txt, function (ok, msg) {
+          setStatus(ok ? ('已直传 NAS：' + name + '（' + msg + '）')
+            : ('直传失败：' + msg + ' · 长按「传NAS」可清除飞牛账号'), ok);
+        });
+        return;
+      }
+
+      /* ---- 通道 B：回落 NAS 侧接收端（nas_recv.py） ---- */
       var url = '', key = '';
       try { url = localStorage.getItem('__mlNasPutUrl') || ''; key = localStorage.getItem('__mlNasPutKey') || ''; } catch (e0) {}
       if (!url) {
@@ -5409,7 +5422,8 @@ window.__mlLeaveScan=mlScan;
       bNas.addEventListener('contextmenu', function (ev) {
         ev.preventDefault();
         try { localStorage.removeItem('__mlNasPutUrl'); localStorage.removeItem('__mlNasPutKey'); } catch (e8) {}
-        setStatus('已清除 NAS 地址与口令，下次点「传NAS」重新填写', true);
+        try { if (window.__mlNasDirectReset) window.__mlNasDirectReset(); } catch (e10) {}
+        setStatus('已清除 NAS 地址/口令与飞牛账号，下次点「传NAS」重新填写', true);
       });
     } catch (e9) {}
     bar.appendChild(bNas);
@@ -5450,6 +5464,630 @@ window.__mlLeaveScan=mlScan;
   /* 供工具条调用 */
   window.__mlAcctUI = { open: openPanel, close: closePanel, snapshot: snapshot, list: load, newAccount: newAccount, switchTo: switchTo };
 })();
+;/* ---- 11.5 飞牛 NAS 直传（v2.1.39） ---- *//*!
+ * 飞牛 fnOS 客户端协议（JS 版）
+ * ------------------------------------------------------------------
+ * 由 FnUploader/core/fnclient.py 逐逻辑平移，用于在浏览器 / Node 里直连飞牛 NAS：
+ *   1. WebSocket  wss://<host>/websocket?type=main
+ *   2. util.crypto.getRSAPub 取公钥 -> 本地 AES-256 密钥/IV
+ *   3. AES-CBC 加密 user.login 体，RSA(PKCS#1 v1.5) 加密 AES 密钥
+ *   4. 换回 token + secret(AES 密文) -> 解出 HMAC secretKey
+ *   5. file.checkUpload 取临时文件名
+ *   6. POST /upload  带 Trim-* 头 + multipart(trim-upload-file)
+ *
+ * 浏览器侧要点（已实测）：
+ *   - 服务端不校验 Origin，浏览器能直接连 WS
+ *   - /upload 只认 Trim-Token + Trim-Sign，不需要 cookie
+ *   - OPTIONS /upload 返回 405 且无 CORS 头 -> 普通 fetch 会被拦，
+ *     需由调用方注入 GM_xmlhttpRequest 之类的 transport
+ *   - WebCrypto 不支持 RSA PKCS#1 v1.5，这里用 BigInt 手搓
+ */
+(function (g) {
+  'use strict';
+
+  var subtle = (g.crypto && g.crypto.subtle) || null;
+  var te = new TextEncoder();
+  var td = new TextDecoder();
+
+  /* ---------------------------------------------------------------- 编码小工具 */
+
+  function b64encode(u8) {
+    var s = '';
+    var CH = 0x8000;
+    for (var i = 0; i < u8.length; i += CH) {
+      s += String.fromCharCode.apply(null, u8.subarray(i, i + CH));
+    }
+    return g.btoa ? g.btoa(s) : Buffer.from(u8).toString('base64');
+  }
+
+  function b64decode(str) {
+    var bin = g.atob ? g.atob(str) : Buffer.from(str, 'base64').toString('binary');
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function concatU8() {
+    var total = 0, i;
+    for (i = 0; i < arguments.length; i++) total += arguments[i].length;
+    var out = new Uint8Array(total), off = 0;
+    for (i = 0; i < arguments.length; i++) { out.set(arguments[i], off); off += arguments[i].length; }
+    return out;
+  }
+
+  function hexId() {
+    var b = new Uint8Array(12);
+    g.crypto.getRandomValues(b);
+    var s = '';
+    for (var i = 0; i < b.length; i++) s += b[i].toString(16).padStart(2, '0');
+    return s;
+  }
+
+  /* ------------------------------------------------------- RSA PKCS#1 v1.5 */
+
+  function parsePemPublicKey(pem) {
+    var b64 = String(pem).replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+    var der = b64decode(b64);
+    var p = 0;
+    function len() {
+      var l = der[p++];
+      if (l & 0x80) {
+        var n = l & 0x7f; l = 0;
+        for (var i = 0; i < n; i++) l = (l << 8) | der[p++];
+      }
+      return l;
+    }
+    if (der[p++] !== 0x30) throw new Error('公钥格式错误：缺少 SEQUENCE');
+    len(); // 必须存变量：p += len() 会丢失 len() 内部对 p 的推进
+    // SPKI：SEQUENCE { AlgorithmIdentifier SEQUENCE, BIT STRING { SEQ{INTEGER n, INTEGER e} } }
+    if (der[p++] !== 0x30) throw new Error('公钥格式错误：缺少 AlgorithmIdentifier');
+    var algLen = len();
+    p += algLen;
+    if (der[p++] !== 0x03) throw new Error('公钥格式错误：缺少 BIT STRING');
+    len();
+    p += 1; // 跳过 unused bits
+    if (der[p++] !== 0x30) throw new Error('公钥格式错误：缺少 RSAPublicKey');
+    len();
+    function int() {
+      if (der[p++] !== 0x02) throw new Error('公钥格式错误：缺少 INTEGER');
+      var l = len();
+      var hex = '0x';
+      for (var i = 0; i < l; i++) hex += der[p + i].toString(16).padStart(2, '0');
+      p += l;
+      return BigInt(hex);
+    }
+    return { n: int(), e: int() };
+  }
+
+  function modPow(base, exp, mod) {
+    var r = 1n;
+    base %= mod;
+    while (exp > 0n) {
+      if (exp & 1n) r = (r * base) % mod;
+      base = (base * base) % mod;
+      exp >>= 1n;
+    }
+    return r;
+  }
+
+  function rsaEncryptPkcs1(pub, msg) {
+    var k = Math.ceil(pub.n.toString(16).length / 2);
+    if (msg.length > k - 11) throw new Error('RSA 明文过长');
+    var psLen = k - 3 - msg.length;
+    var rnd = new Uint8Array(psLen);
+    g.crypto.getRandomValues(rnd);
+    var ps = new Uint8Array(psLen);
+    for (var i = 0; i < psLen; i++) ps[i] = (rnd[i] % 255) + 1; // 非零填充
+    var em = new Uint8Array(k);
+    em[0] = 0x00; em[1] = 0x02;
+    em.set(ps, 2);
+    em[2 + psLen] = 0x00;
+    em.set(msg, 3 + psLen);
+    var m = 0n;
+    for (var j = 0; j < em.length; j++) m = (m << 8n) | BigInt(em[j]);
+    var c = modPow(m, pub.e, pub.n);
+    var out = new Uint8Array(k);
+    var t = c;
+    for (var x = k - 1; x >= 0; x--) { out[x] = Number(t & 0xffn); t >>= 8n; }
+    return out;
+  }
+
+  /* ------------------------------------------------------------- AES / HMAC */
+
+  async function aesCbcEncrypt(key, iv, data) {
+    var k = await subtle.importKey('raw', key, 'AES-CBC', false, ['encrypt', 'decrypt']);
+    return new Uint8Array(await subtle.encrypt({ name: 'AES-CBC', iv: iv }, k, data));
+  }
+
+  async function aesCbcDecrypt(key, iv, data) {
+    var k = await subtle.importKey('raw', key, 'AES-CBC', false, ['encrypt', 'decrypt']);
+    return new Uint8Array(await subtle.decrypt({ name: 'AES-CBC', iv: iv }, k, data));
+  }
+
+  async function hmacSha256(key, data) {
+    var k = await subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    return new Uint8Array(await subtle.sign('HMAC', k, data));
+  }
+
+  /* ------------------------------------------------------------ multipart */
+
+  function buildMultipart(filename, bytes) {
+    var boundary = '----FnNas' + hexId();
+    var head = '--' + boundary + '\r\n'
+      + 'Content-Disposition: form-data; name="trim-upload-file"; filename="' + filename + '"\r\n'
+      + 'Content-Type: application/octet-stream\r\n\r\n';
+    var tail = '\r\n--' + boundary + '--\r\n';
+    return { boundary: boundary, body: concatU8(te.encode(head), bytes, te.encode(tail)) };
+  }
+
+  /* ---------------------------------------------------------- 默认 transport */
+
+  async function fetchTransport(opt) {
+    var ctl = new AbortController();
+    var timer = setTimeout(function () { ctl.abort(); }, opt.timeout || 60000);
+    try {
+      var res = await fetch(opt.url, {
+        method: opt.method || 'POST',
+        headers: opt.headers,
+        body: opt.body,
+        signal: ctl.signal, // credentials 一律省略：/upload 只需 Trim-Token
+      });
+      var text = await res.text();
+      return { status: res.status, text: text };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /* --------------------------------------------------------------- 主体 */
+
+  function FnNasClient(baseUrl, opts) {
+    opts = opts || {};
+    var base = String(baseUrl || '').trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(base)) base = 'https://' + base;
+    this.baseUrl = base;
+    this.wsUrl = base.replace(/^http/i, 'ws') + '/websocket?type=main';
+    this.uploadUrl = base + '/upload';
+    this.transport = opts.request || fetchTransport;
+    this.log = opts.log || function () {};
+    this.token = '';
+    this.longToken = '';
+    this.secretKey = null;
+    this.pending = new Map();
+    this.ws = null;
+    this._chain = Promise.resolve();
+  }
+
+  FnNasClient.prototype.connect = function () {
+    var self = this;
+    if (self.ws && self.ws.readyState === 1) return Promise.resolve();
+    return new Promise(function (resolve, reject) {
+      var ws;
+      try {
+        ws = new WebSocket(self.wsUrl);
+      } catch (e) {
+        reject(new Error('无法创建 WebSocket：' + e.message));
+        return;
+      }
+      self.ws = ws;
+      var opened = false;
+      var guard = setTimeout(function () {
+        if (opened) return;
+        opened = true;
+        try { ws.close(); } catch (e) {}
+        reject(new Error('WebSocket 连接超时（10s，Via 可能未放行 wss）'));
+      }, 10000);
+      ws.onopen = function () {
+        if (opened) return;
+        opened = true;
+        clearTimeout(guard);
+        self.log('WebSocket 已连接');
+        resolve();
+      };
+      var __origOnError = null;
+      ws.onerror = function () {
+        if (!opened) {
+          opened = true;
+          clearTimeout(guard);
+          reject(new Error('WebSocket 连接失败（地址不可达或被拦截）'));
+        }
+      };
+      ws.onclose = function () {
+        self.pending.forEach(function (p) { clearTimeout(p.timer); p.reject(new Error('连接已断开')); });
+        self.pending.clear();
+        if (!opened) {
+          opened = true;
+          clearTimeout(guard);
+          reject(new Error('WebSocket 被关闭'));
+        }
+      };
+      ws.onmessage = function (ev) {
+        var data;
+        try {
+          data = JSON.parse(typeof ev.data === 'string' ? ev.data : td.decode(new Uint8Array(ev.data)));
+        } catch (e) { return; }
+        if (data.res === 'pong') return;
+        var id = data.reqid;
+        var p = id && self.pending.get(id);
+        if (!p) return; // 服务端主动推送，忽略
+        clearTimeout(p.timer);
+        self.pending.delete(id);
+        p.resolve(data);
+      };
+    });
+  };
+
+  FnNasClient.prototype.close = function () {
+    if (this.ws) { try { this.ws.close(); } catch (e) {} this.ws = null; }
+  };
+
+  /** WS 请求必须串行：一条连接同一时刻只能有一个在等响应。 */
+  FnNasClient.prototype._serial = function (fn) {
+    var next = this._chain.then(fn, fn);
+    this._chain = next.catch(function () {});
+    return next;
+  };
+
+  FnNasClient.prototype._sendAndWait = function (envelope, reqid, timeout) {
+    var self = this;
+    return self._serial(function () {
+      return new Promise(function (resolve, reject) {
+        if (!self.ws || self.ws.readyState !== 1) {
+          reject(new Error('WebSocket 未连接'));
+          return;
+        }
+        var timer = setTimeout(function () {
+          self.pending.delete(reqid);
+          reject(new Error('等待服务端响应超时'));
+        }, timeout || 20000);
+        self.pending.set(reqid, { resolve: resolve, reject: reject, timer: timer });
+        try {
+          self.ws.send(JSON.stringify(envelope));
+        } catch (e) {
+          clearTimeout(timer);
+          self.pending.delete(reqid);
+          reject(new Error('发送失败：' + e.message));
+        }
+      });
+    });
+  };
+
+  /** 带签名的请求：帧 = base64(HMAC(secret, payload)) + payload JSON 原文 */
+  FnNasClient.prototype.request = async function (req, fields, timeout) {
+    if (!this.secretKey) throw new Error('尚未登录');
+    var reqid = hexId();
+    var body = Object.assign({ req: req, reqid: reqid }, fields || {});
+    var payload = te.encode(JSON.stringify(body));
+    var sign = b64encode(await hmacSha256(this.secretKey, payload));
+    return this._sendAndWaitRaw(sign + td.decode(payload), reqid, timeout);
+  };
+
+  FnNasClient.prototype._sendAndWaitRaw = function (text, reqid, timeout) {
+    var self = this;
+    return self._serial(function () {
+      return new Promise(function (resolve, reject) {
+        if (!self.ws || self.ws.readyState !== 1) { reject(new Error('WebSocket 未连接')); return; }
+        var timer = setTimeout(function () {
+          self.pending.delete(reqid);
+          reject(new Error('等待服务端响应超时'));
+        }, timeout || 20000);
+        self.pending.set(reqid, { resolve: resolve, reject: reject, timer: timer });
+        try { self.ws.send(text); } catch (e) {
+          clearTimeout(timer); self.pending.delete(reqid);
+          reject(new Error('发送失败：' + e.message));
+        }
+      });
+    });
+  };
+
+  FnNasClient.prototype.login = async function (user, password, deviceName) {
+    var self = this;
+    if (!subtle) throw new Error('当前环境缺少 WebCrypto，无法登录');
+    await self.connect();
+
+    var pubReqid = hexId();
+    var pubResp = await self._sendAndWait({ req: 'util.crypto.getRSAPub', reqid: pubReqid }, pubReqid, 20000);
+    var pem = pubResp.pub;
+    if (!pem) throw new Error('服务器未返回 RSA 公钥');
+    var si = String(pubResp.si || '');
+
+    var aesKey = new Uint8Array(32);
+    var aesIv = new Uint8Array(16);
+    g.crypto.getRandomValues(aesKey);
+    g.crypto.getRandomValues(aesIv);
+
+    var loginReqid = hexId();
+    var loginBody = {
+      req: 'user.login',
+      reqid: loginReqid,
+      user: user,
+      password: password,
+      deviceType: 'Browser',
+      deviceName: deviceName || 'Via-FnNas',
+      stay: true,
+      si: si,
+    };
+    var aesPayload = b64encode(await aesCbcEncrypt(aesKey, aesIv, te.encode(JSON.stringify(loginBody))));
+    var rsaPayload = b64encode(rsaEncryptPkcs1(parsePemPublicKey(pem), aesKey));
+
+    var resp = await self._sendAndWait({
+      req: 'encrypted',
+      iv: b64encode(aesIv),
+      rsa: rsaPayload,
+      aes: aesPayload,
+    }, loginReqid, 30000);
+
+    if ((resp.result && resp.result !== 'succ') || (resp.errno && resp.errno !== 0)) {
+      throw new Error('登录失败：' + (resp.errmsg || resp.result || ('errno ' + resp.errno)));
+    }
+    self.token = String(resp.token || '');
+    self.longToken = String(resp.longToken || '');
+    self.uid = Number(resp.uid || 0);
+    if (!self.token) throw new Error('登录响应缺少 token');
+
+    var secretCipher = String(resp.secret || '');
+    if (!secretCipher) throw new Error('登录响应缺少 secret');
+    try {
+      self.secretKey = await aesCbcDecrypt(aesKey, aesIv, b64decode(secretCipher));
+    } catch (e) {
+      self.secretKey = b64decode(secretCipher); // 兼容个别版本返回明文
+    }
+    self.log('登录成功：uid=' + self.uid);
+    return resp;
+  };
+
+  FnNasClient.prototype.mkdir = async function (path) {
+    try {
+      await this.request('file.mkdir', { path: path });
+    } catch (e) {
+      if (e.code === 4102 || e.code === 65296) return;
+      if (String(e.message).indexOf('4102') >= 0 || String(e.message).indexOf('65296') >= 0) return;
+      throw e;
+    }
+  };
+
+  FnNasClient.prototype.listDir = async function (path) {
+    var data = await this.request('file.ls', path ? { path: path } : {});
+    return Array.isArray(data.files) ? data.files : [];
+  };
+
+  FnNasClient.prototype.checkUpload = async function (size, path, overwrite) {
+    var lastErr = null;
+    for (var attempt = 0; attempt < 5; attempt++) {
+      try {
+        var data = await this.request('file.checkUpload', {
+          size: Number(size), path: path, overwrite: !!overwrite,
+        }, 25000);
+        return {
+          fromOffset: Number(data.from || 0),
+          uploadName: data.uploadName ? String(data.uploadName) : null,
+          completed: !!data.completed,
+          skip: !!data.skip,
+          raw: data,
+        };
+      } catch (e) {
+        lastErr = e;
+        if (String(e.message).indexOf('328496') < 0 || attempt === 4) throw e;
+        await new Promise(function (r) { setTimeout(r, 2000); });
+      }
+    }
+    throw lastErr;
+  };
+
+  FnNasClient.prototype.uploadHeaders = async function (encodedPath, offset, overwrite, mtime) {
+    var sign = b64encode(await hmacSha256(this.secretKey, te.encode(encodedPath)));
+    return {
+      'Trim-Path': encodedPath,
+      'Trim-From': String(Number(offset) | 0),
+      'Trim-Overwrite': overwrite ? 'true' : 'false',
+      'Trim-Mtim': String(Math.floor(mtime)),
+      'Trim-Token': this.token,
+      'Trim-Sign': sign,
+    };
+  };
+
+  /**
+   * 上传一段字节到指定远端路径（覆盖）。
+   * @param {Uint8Array} bytes
+   * @param {string} remotePath 形如 /vol1/1000/xxx/a.json（未编码）
+   */
+  FnNasClient.prototype.uploadBytes = async function (bytes, remotePath) {
+    var Uint8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    var check = await this.checkUpload(Uint8.length, remotePath, true);
+    if (check.skip || check.completed) { this.log('服务端判定无需上传'); return; }
+    var target = remotePath;
+    if (check.uploadName) {
+      var parent = remotePath.replace(/\/[^/]*$/, '');
+      target = parent + '/' + check.uploadName;
+    }
+    var encoded = encodeURI(target);
+    var mp = buildMultipart(remotePath.replace(/^.*\//, ''), Uint8);
+    var headers = await this.uploadHeaders(encoded, 0, true, Date.now() / 1000);
+    headers['Content-Type'] = 'multipart/form-data; boundary=' + mp.boundary;
+    headers['Accept'] = '*/*';
+
+    var res = await this.transport({
+      method: 'POST',
+      url: this.uploadUrl,
+      headers: headers,
+      body: mp.body,
+      timeout: 120000,
+    });
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error('上传失败 HTTP ' + res.status + (res.text ? '：' + String(res.text).slice(0, 160) : ''));
+    }
+    this.log('上传完成：' + remotePath + '（' + Uint8.length + ' B）');
+  };
+
+  var api = {
+    FnNasClient: FnNasClient,
+    b64encode: b64encode,
+    b64decode: b64decode,
+    parsePemPublicKey: parsePemPublicKey,
+    buildMultipart: buildMultipart,
+    fetchTransport: fetchTransport,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else g.FnNas = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+/* ================= 飞牛直传（浏览器端直连 NAS，v2.1.39） =================
+   协议来自 FnUploader/core/fnclient.py 的 JS 平移：WS 登录(RSA+AES) → checkUpload → POST /upload
+   关键实测：服务端不校验 Origin；/upload 只认 Trim-Token/Trim-Sign，无需 cookie；
+             OPTIONS 405 无 CORS 头 → 必须走 GM_xmlhttpRequest；
+             Via 的 GM_xhr 只认「纯 ASCII 字符串」body，ArrayBuffer 会静默超时。
+   不含 @grant：运行时不满足条件就返回不可用，由调用方回落 nas_recv.py 通道。
+*/
+(function (g) {
+  'use strict';
+  var Fn = g.FnNas;
+  if (!Fn) return;
+
+  function abOf(u8) { return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength); }
+
+  function latin1Of(u8) {
+    var s = '', i;
+    for (i = 0; i < u8.length; i++) {
+      if (u8[i] > 0x7f) throw new Error('含非 ASCII 字节 0x' + u8[i].toString(16));
+      s += String.fromCharCode(u8[i]);
+    }
+    return s;
+  }
+
+  function gmOnce(opt, data, bin, ms) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var guard = setTimeout(function () {
+        if (done) return;
+        done = true;
+        reject(new Error('等待 ' + ms + 'ms 无响应'));
+      }, ms + 2000);
+      function fin(fn, v) { if (done) return; done = true; clearTimeout(guard); fn(v); }
+      try {
+        GM_xmlhttpRequest({
+          method: opt.method || 'POST',
+          url: opt.url,
+          headers: opt.headers || {},
+          data: data,
+          binary: !!bin,
+          timeout: ms,
+          onload: function (r) { fin(resolve, { status: r.status, text: r.responseText || '' }); },
+          onerror: function (r) {
+            var e = new Error('onerror ' + ((r && r.status) || ''));
+            e.status = (r && r.status) || 0;
+            e.body = String((r && r.responseText) || '');
+            fin(reject, e);
+          },
+          ontimeout: function () { fin(reject, new Error('ontimeout')); },
+          onabort: function () { fin(reject, new Error('onabort')); }
+        });
+      } catch (e) { fin(reject, e); }
+    });
+  }
+
+  var ORDER = ['str', 'AB', 'U8', 'Blob'];
+  var good = '';
+
+  function transport(opt) {
+    var u8 = opt.body;
+    var list = ORDER.slice();
+    if (good) {
+      var k = list.indexOf(good);
+      if (k > 0) { list.splice(k, 1); list.unshift(good); }
+    }
+    var i = 0, seen = [];
+    function next(last) {
+      if (i >= list.length) {
+        return Promise.reject(new Error('各形式：' + (seen.join(' / ') || '无')
+          + (last ? '（' + last.message + '）' : '')));
+      }
+      var name = list[i++], payload;
+      try {
+        if (name === 'str') payload = latin1Of(u8);
+        else if (name === 'AB') payload = abOf(u8);
+        else if (name === 'U8') payload = u8;
+        else payload = new Blob([u8], { type: (opt.headers || {})['Content-Type'] || 'application/octet-stream' });
+      } catch (e) {
+        seen.push(name + ':跳过');
+        return next(e);
+      }
+      return gmOnce(opt, payload, false, 15000).then(function (r) {
+        if (r.status >= 200 && r.status < 300) { good = name; return r; }
+        seen.push(name + ':' + r.status);
+        return next(new Error('HTTP ' + r.status));
+      }, function (e) {
+        seen.push(name + ':' + (e.status || '超时'));
+        return next(e);
+      });
+    }
+    return next(null);
+  }
+
+  function get(k, d) {
+    try { return localStorage.getItem(k) || d; } catch (e) { return d; }
+  }
+  function set(k, v) {
+    try { localStorage.setItem(k, v); } catch (e) {}
+  }
+
+  g.__mlNasDirectAvailable = function () {
+    return typeof GM_xmlhttpRequest === 'function'
+      && !!(g.crypto && g.crypto.subtle)
+      && typeof g.WebSocket === 'function';
+  };
+
+  g.__mlNasDirectReset = function () {
+    ['__mlFnHost', '__mlFnUser', '__mlFnPass', '__mlFnDir'].forEach(function (k) {
+      try { localStorage.removeItem(k); } catch (e) {}
+    });
+    good = '';
+  };
+
+  /* name: 目标文件名；text: 文件内容（UTF-8 文本）；done(ok, msg) */
+  g.__mlNasDirect = function (name, text, done) {
+    if (!g.__mlNasDirectAvailable()) { done(false, '当前环境不支持（缺 GM_xmlhttpRequest 或 WebCrypto）'); return; }
+    var host = get('__mlFnHost', 'https://xiaoying113.5ddd.com');
+    var dir = get('__mlFnDir', '/vol1/1000/nas软件数据/陌路账号备份');
+    var user = get('__mlFnUser', '');
+    var pass = get('__mlFnPass', '');
+
+    if (!user) {
+      var u = prompt('飞牛账号（只存本机）', 'rootroot');
+      if (!u) { done(false, '已取消'); return; }
+      user = String(u).trim();
+      set('__mlFnUser', user);
+    }
+    if (!pass) {
+      var p = prompt('飞牛密码（只存本机，长按「传NAS」可清除）');
+      if (!p) { done(false, '已取消'); return; }
+      pass = p;
+      set('__mlFnPass', pass);
+    }
+    set('__mlFnHost', host);
+    set('__mlFnDir', dir);
+
+    var client = new Fn.FnNasClient(host, {
+      request: transport,
+      log: function (m) { try { console.log('[ml-nas]', m); } catch (e) {} }
+    });
+
+    client.connect()
+      .then(function () { return client.login(user, pass, 'Via-ML'); })
+      .then(function () {
+        var bytes = new TextEncoder().encode(text);
+        return client.uploadBytes(bytes, dir.replace(/\/+$/, '') + '/' + name);
+      })
+      .then(function () {
+        try { client.close(); } catch (e) {}
+        done(true, '直连 ' + host.replace(/^https?:\/\//, '') + ' · 形式 ' + (good || '?'));
+      })
+      .catch(function (e) {
+        try { client.close(); } catch (x) {}
+        done(false, String((e && e.message) || e).slice(0, 96));
+      });
+  };
+})(window);
 ;/* ---- 12. 重新授权页（/user/verify）自动填站点信息 ---- *//* 重新授权页自动填充（/user/verify）
    场景：游客号连续三天未登录，服务端要求重新授权，前端进入 /user/verify，
         要求手填「站点名」「站点地址」，且必须与 auth.SiteName / auth.SiteUrl 完全一致。
@@ -6080,4 +6718,4 @@ window.__mlLeaveScan=mlScan;
     } else {
         boot();
     }
-})();;})();/* ================= 在线更新 =================   主源 raw.githubusercontent（国内可直连，CORS *），jsDelivr 兜底。   清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */(function () {    'use strict';    var LOCAL_VER = '2.1.38';    var BASES = [        'https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main',        'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',        'https://tianxinshanbian.github.io/via-scripts'    ];    var META_FILE = 'version-zhaogeren';    var MARK = '__VIA_UPD_ZG';    var INSTALL = BASES[0] + '/zhaogeren-photo.user.js';    var LS_AT = 'vsu_zg_at';    var CHECK_GAP = 12 * 60 * 60 * 1000;    function newer(cur, remote) {        var a = String(cur).split('.'), b = String(remote).split('.');        for (var i = 0; i < Math.max(a.length, b.length); i++) {            var x = parseInt(a[i] || 0, 10) || 0, y = parseInt(b[i] || 0, 10) || 0;            if (x !== y) return y > x;        }        return false;    }    function fetchJson(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        var tm = setTimeout(function () { fin(null); }, ms);        try {            fetch(url, { cache: 'no-store', credentials: 'omit' })                .then(function (r) { return r.ok ? r.json() : null; })                .then(function (o) { clearTimeout(tm); fin(o || null); })                .catch(function () { clearTimeout(tm); fin(null); });        } catch (e) { clearTimeout(tm); fin(null); }    }    function loadScript(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        try { window[MARK] = null; } catch (e) {}        var s = document.createElement('script');        var tm = setTimeout(function () { fin(window[MARK] || null); }, ms);        s.onload = function () { clearTimeout(tm); fin(window[MARK] || null); };        s.onerror = function () { clearTimeout(tm); fin(null); };        s.src = url;        (document.head || document.documentElement).appendChild(s);    }    function loadMeta(cb) {        var i = 0;        function next() {            if (i >= BASES.length) return cb(null);            var base = BASES[i++];            var jUrl = base + '/' + META_FILE + '.json?t=' + Date.now();            fetchJson(jUrl, 4000, function (o) {                if (o && o.version) return cb(o);                loadScript(base + '/' + META_FILE + '.js?t=' + Date.now(), 4000, function (o2) {                    if (o2 && o2.version) cb(o2); else next();                });            });        }        next();    }    function showBar(meta) {        if (!document.body || document.getElementById('mlupd-bar')) return;        var bar = document.createElement('div');        bar.id = 'mlupd-bar';        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:2147483645;' +            'display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;' +            'background:rgba(28,32,38,.97);color:#f2f0ea;box-shadow:0 6px 22px rgba(0,0,0,.4);' +            'font:13px/1.45 -apple-system,"Microsoft YaHei",sans-serif;';        var t = document.createElement('div');        t.style.cssText = 'flex:1;min-width:0;';        t.innerHTML = '<b>脚本有新版本 v' + meta.version + '</b>' +            '<span style="color:#9aa3ad;margin-left:6px">当前 ' + LOCAL_VER + '</span>';        var go = document.createElement('a');        go.href = meta.url || INSTALL;        go.textContent = '立即更新';        go.style.cssText = 'flex:none;color:#ffd479;font-weight:600;text-decoration:none;' +            'padding:7px 12px;border:1px solid rgba(255,212,121,.35);border-radius:8px;';        var x = document.createElement('span');        x.textContent = '×';        x.style.cssText = 'flex:none;padding:7px 8px;color:#9aa3ad;font-size:16px;line-height:1;cursor:pointer;';        x.onclick = function () { if (bar.parentNode) bar.parentNode.removeChild(bar); };        bar.appendChild(t);        bar.appendChild(go);        bar.appendChild(x);        document.body.appendChild(bar);    }    function check() {        try {            var last = 0;            try { last = parseInt(localStorage.getItem(LS_AT) || '0', 10) || 0; } catch (e) {}            if (last && Date.now() - last < CHECK_GAP) return;            loadMeta(function (m) {                try { localStorage.setItem(LS_AT, String(Date.now())); } catch (e) {}                if (!m || !m.version) return;                if (!newer(LOCAL_VER, m.version)) return;                showBar(m);            });        } catch (e) {}    }    if (document.readyState === 'complete') setTimeout(check, 1200);    else window.addEventListener('load', function () { setTimeout(check, 1200); });})();
+})();;})();/* ================= 在线更新 =================   主源 raw.githubusercontent（国内可直连，CORS *），jsDelivr 兜底。   清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */(function () {    'use strict';    var LOCAL_VER = '2.1.39';    var BASES = [        'https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main',        'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',        'https://tianxinshanbian.github.io/via-scripts'    ];    var META_FILE = 'version-zhaogeren';    var MARK = '__VIA_UPD_ZG';    var INSTALL = BASES[0] + '/zhaogeren-photo.user.js';    var LS_AT = 'vsu_zg_at';    var CHECK_GAP = 12 * 60 * 60 * 1000;    function newer(cur, remote) {        var a = String(cur).split('.'), b = String(remote).split('.');        for (var i = 0; i < Math.max(a.length, b.length); i++) {            var x = parseInt(a[i] || 0, 10) || 0, y = parseInt(b[i] || 0, 10) || 0;            if (x !== y) return y > x;        }        return false;    }    function fetchJson(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        var tm = setTimeout(function () { fin(null); }, ms);        try {            fetch(url, { cache: 'no-store', credentials: 'omit' })                .then(function (r) { return r.ok ? r.json() : null; })                .then(function (o) { clearTimeout(tm); fin(o || null); })                .catch(function () { clearTimeout(tm); fin(null); });        } catch (e) { clearTimeout(tm); fin(null); }    }    function loadScript(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        try { window[MARK] = null; } catch (e) {}        var s = document.createElement('script');        var tm = setTimeout(function () { fin(window[MARK] || null); }, ms);        s.onload = function () { clearTimeout(tm); fin(window[MARK] || null); };        s.onerror = function () { clearTimeout(tm); fin(null); };        s.src = url;        (document.head || document.documentElement).appendChild(s);    }    function loadMeta(cb) {        var i = 0;        function next() {            if (i >= BASES.length) return cb(null);            var base = BASES[i++];            var jUrl = base + '/' + META_FILE + '.json?t=' + Date.now();            fetchJson(jUrl, 4000, function (o) {                if (o && o.version) return cb(o);                loadScript(base + '/' + META_FILE + '.js?t=' + Date.now(), 4000, function (o2) {                    if (o2 && o2.version) cb(o2); else next();                });            });        }        next();    }    function showBar(meta) {        if (!document.body || document.getElementById('mlupd-bar')) return;        var bar = document.createElement('div');        bar.id = 'mlupd-bar';        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:2147483645;' +            'display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;' +            'background:rgba(28,32,38,.97);color:#f2f0ea;box-shadow:0 6px 22px rgba(0,0,0,.4);' +            'font:13px/1.45 -apple-system,"Microsoft YaHei",sans-serif;';        var t = document.createElement('div');        t.style.cssText = 'flex:1;min-width:0;';        t.innerHTML = '<b>脚本有新版本 v' + meta.version + '</b>' +            '<span style="color:#9aa3ad;margin-left:6px">当前 ' + LOCAL_VER + '</span>';        var go = document.createElement('a');        go.href = meta.url || INSTALL;        go.textContent = '立即更新';        go.style.cssText = 'flex:none;color:#ffd479;font-weight:600;text-decoration:none;' +            'padding:7px 12px;border:1px solid rgba(255,212,121,.35);border-radius:8px;';        var x = document.createElement('span');        x.textContent = '×';        x.style.cssText = 'flex:none;padding:7px 8px;color:#9aa3ad;font-size:16px;line-height:1;cursor:pointer;';        x.onclick = function () { if (bar.parentNode) bar.parentNode.removeChild(bar); };        bar.appendChild(t);        bar.appendChild(go);        bar.appendChild(x);        document.body.appendChild(bar);    }    function check() {        try {            var last = 0;            try { last = parseInt(localStorage.getItem(LS_AT) || '0', 10) || 0; } catch (e) {}            if (last && Date.now() - last < CHECK_GAP) return;            loadMeta(function (m) {                try { localStorage.setItem(LS_AT, String(Date.now())); } catch (e) {}                if (!m || !m.version) return;                if (!newer(LOCAL_VER, m.version)) return;                showBar(m);            });        } catch (e) {}    }    if (document.readyState === 'complete') setTimeout(check, 1200);    else window.addEventListener('load', function () { setTimeout(check, 1200); });})();
