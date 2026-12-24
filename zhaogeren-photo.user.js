@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.35
+// @version      2.1.36
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁·小黑屋自动学习·上传队列持久化断点续跑 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -15,7 +15,7 @@
 // @downloadURL  https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main/zhaogeren-photo.user.js
 // ==/UserScript==
 /* 由 build_merged.js 生成，勿手改。   陌路段来自 App 注入 JS 移植（浏览器能力替身见 __mlWebShim）；   找人段来自 zhaogeren-photo 1.1.0；两段按域名互斥运行。
-   2.1.0 起就地更新原「找人 · 照片直显」（同 name/namespace），不再新增脚本条目。 */(function () {'use strict';try{window.__mlVer='2.1.35';}catch(e){}var __HOST = location.hostname;var IS_ZG = /(^|\.)zhaogeren\.chat$/i.test(__HOST);/* ---------------- 陌路站 ---------------- */function __mlMain() {try {/* ================= 陌路站（27chat.me）功能合集 =================   1 媒体解锁/浏览/保存 · 2 表情面板六列 · 3 表情排序/批量删除/缩略图   4 表情库采集/上传 · 5 随机聊天离开倒计时解锁 · 6 网页端表情工具条   支付与金币相关模块保留原始结构，仅运行时跳过。 */window.__mlPayBypassInstalled = 1;window.__mlLetterPayInstalled = 1;window.__mlCoinLockInstalled = 1;window.__mlFakePayAll = 1;/* ===== 浏览器端原生能力替身：把 App 里的 AnonMsg 桥替换成纯网页实现 ===== */
+   2.1.0 起就地更新原「找人 · 照片直显」（同 name/namespace），不再新增脚本条目。 */(function () {'use strict';try{window.__mlVer='2.1.36';}catch(e){}var __HOST = location.hostname;var IS_ZG = /(^|\.)zhaogeren\.chat$/i.test(__HOST);/* ---------------- 陌路站 ---------------- */function __mlMain() {try {/* ================= 陌路站（27chat.me）功能合集 =================   1 媒体解锁/浏览/保存 · 2 表情面板六列 · 3 表情排序/批量删除/缩略图   4 表情库采集/上传 · 5 随机聊天离开倒计时解锁 · 6 网页端表情工具条   支付与金币相关模块保留原始结构，仅运行时跳过。 */window.__mlPayBypassInstalled = 1;window.__mlLetterPayInstalled = 1;window.__mlCoinLockInstalled = 1;window.__mlFakePayAll = 1;/* ===== 浏览器端原生能力替身：把 App 里的 AnonMsg 桥替换成纯网页实现 ===== */
 (function () {
   if (window.__mlWebShim) return;
   window.__mlWebShim = 1;
@@ -4458,190 +4458,7 @@ window.__mlLeaveScan=mlScan;
     };
 })();
 ;
-;/* ---- 9. 自动抢红包（红包消息一到即调 /Coin/GetHB） ---- *//* 网页/App 通用：自动抢红包
-   原理（站点 chunk 9747 实测）：红包没有独立的「领取」接口，
-   打开红包面板那一次 GET /Coin/GetHB?HBID= 就是领取动作，
-   服务端在这一次请求里分配金额并记入金币余额，返回 {state, msg, list}，
-   msg 即我抢到的金币数。故自动抢 = 消息一到就替它发这一次 GET。
-
-   消息体：hongbao»{HBID}«{count}«{number}«{remark}   （»=U+00BB  «=U+00AB）
-   两个来源并用：WebSocket 收包实时命中 + 2 秒轮询当前会话 ChatMsg 兜底。
-   已抢 HBID 本地去重（含 localStorage 持久化），重复请求服务端也会拒，双保险。
-   注意：本文件同时要转成 Java 字符串注入 App，故不出现 \u 转义（改用 charCode）。 */
-(function () {
-  if (window.__mlHBAutoInstalled) return;
-  window.__mlHBAutoInstalled = 1;
-
-  var WAIT_MIN = 500, WAIT_MAX = 2000;
-  var LS_KEY = 'ml_hb_seen';
-  var BB = String.fromCharCode(187), AB = String.fromCharCode(171);
-
-  var seen = Object.create(null), order = [];
-  try {
-    var arr = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
-    for (var i = 0; i < arr.length; i++) { seen[arr[i]] = 1; order.push(arr[i]); }
-  } catch (e) {}
-
-  function markSeen(id) {
-    if (seen[id]) return false;
-    seen[id] = 1; order.push(id);
-    while (order.length > 300) { try { delete seen[order.shift()]; } catch (e) {} }
-    try { localStorage.setItem(LS_KEY, JSON.stringify(order)); } catch (e) {}
-    return true;
-  }
-
-  var stat = { hits: 0, sent: 0, got: 0, coin: 0, last: '', nf: 0, nhttp: 0 };
-  var _http = null, _auth = null, _chat = null;
-
-  function eachCtx(fn) {
-    var els = document.querySelectorAll('*');
-    for (var i = 0; i < els.length; i++) {
-      var c = els[i].__ngContext__;
-      if (!Array.isArray(c)) continue;
-      for (var k = 0; k < c.length; k++) {
-        var v = c[k];
-        if (v && typeof v === 'object') { try { fn(v); } catch (e) {} }
-      }
-    }
-  }
-
-  function services() {
-    if (_http && _chat) return true;
-    eachCtx(function (v) {
-      if (!_http && v.http && typeof v.http.get === 'function' && typeof v.http.token === 'function') _http = v.http;
-      if (!_auth && v.auth && v.auth.UID !== undefined) _auth = v.auth;
-      if (!_chat && v.chat && v.chat.ChatMsg) _chat = v.chat;
-    });
-    return !!_http;
-  }
-
-  function toast(msg, color) {
-    try {
-      var d = document.createElement('div');
-      d.textContent = msg;
-      d.style.cssText = 'position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:2147483647;'
-        + 'background:rgba(16,17,20,.94);color:' + (color || '#ffd24d') + ';padding:10px 16px;border-radius:8px;'
-        + 'font-size:14px;line-height:1.4;pointer-events:none;box-shadow:0 6px 20px rgba(0,0,0,.45);max-width:70vw;text-align:center';
-      (document.body || document.documentElement).appendChild(d);
-      setTimeout(function () { try { d.remove(); } catch (e) {} }, 2400);
-    } catch (e) {}
-  }
-
-  function grab(hbid) {
-    hbid = String(hbid || '').trim();
-    if (!hbid || hbid.length > 80) return;
-    if (!markSeen(hbid)) return;
-    stat.hits++;
-    var delay = WAIT_MIN + Math.random() * (WAIT_MAX - WAIT_MIN);
-    setTimeout(function () {
-      if (!services()) { stat.nhttp++; return; }
-      var h = _http;
-      try {
-        stat.sent++;
-        h.get('/Coin/GetHB', { HBID: hbid }).subscribe(function (o) {
-          var s = h.token(o);
-          if (!s || !(s.state > 0)) return;
-          var m = String(s.msg);
-          if (m === '0' || m === '') return;
-          stat.got++; stat.last = m;
-          var n = parseFloat(m); if (!isNaN(n)) stat.coin += n;
-          toast('抢到红包 +' + m + ' 金币');
-        });
-      } catch (e) { stat.nf++; }
-    }, delay);
-  }
-
-  var BS = String.fromCharCode(92);
-  var ESC_BB = BS + 'u00bb', ESC_AB = BS + 'u00ab';
-
-  function sweep(str) {
-    if (!str || typeof str !== 'string') return;
-    var t = str;
-    if (t.indexOf(ESC_BB) >= 0) {
-      t = t.split(ESC_BB).join(BB).split(ESC_AB).join(AB);
-    }
-    var re = new RegExp('hongbao' + BB + '([^' + AB + BB + ']{1,80})' + AB, 'g'), m;
-    while ((m = re.exec(t))) grab(m[1]);
-  }
-
-  /* ---- 来源一：WebSocket 实时收包 ---- */
-  function hookWS() {
-    var WS = window.WebSocket;
-    if (!WS || !WS.prototype || WS.__mlHBHooked) return;
-    WS.__mlHBHooked = 1;
-    var add = WS.prototype.addEventListener;
-    if (typeof add === 'function') {
-      WS.prototype.addEventListener = function (type, fn, opt) {
-        if (type === 'message' && typeof fn === 'function') {
-          var w = function (ev) {
-            try { sweep(ev && ev.data); } catch (e) {}
-            return fn.apply(this, arguments);
-          };
-          return add.call(this, type, w, opt);
-        }
-        return add.call(this, type, fn, opt);
-      };
-    }
-    try {
-      var d = Object.getOwnPropertyDescriptor(WS.prototype, 'onmessage');
-      if (d && d.set) {
-        Object.defineProperty(WS.prototype, 'onmessage', {
-          configurable: true,
-          enumerable: d.enumerable,
-          get: d.get,
-          set: function (fn) {
-            if (typeof fn === 'function') {
-              d.set.call(this, function (ev) {
-                try { sweep(ev && ev.data); } catch (e) {}
-                return fn.apply(this, arguments);
-              });
-            } else d.set.call(this, fn);
-          }
-        });
-      }
-    } catch (e) {}
-  }
-
-  /* ---- 来源二：轮询当前会话 ChatMsg（WS 已连、hook 迟到时的兜底） ---- */
-  function pollChat() {
-    services();
-    if (!_chat || !_chat.ChatMsg) return;
-    var uid = _auth && _auth.UID;
-    var map = _chat.ChatMsg, k, list, i, m;
-    for (k in map) {
-      list = map[k];
-      if (!list || !list.length) continue;
-      for (i = Math.max(0, list.length - 12); i < list.length; i++) {
-        m = list[i];
-        if (!m || typeof m.Msg !== 'string') continue;
-        if (m.Msg.indexOf('hongbao' + BB) !== 0) continue;
-        if (uid !== undefined && m.Send == uid) continue;
-        sweep(m.Msg);
-      }
-    }
-  }
-
-  hookWS();
-  setTimeout(hookWS, 1200);
-  setTimeout(services, 1500);
-  setInterval(pollChat, 2000);
-  setInterval(hookWS, 8000);
-
-  window.__mlHBApi = {
-    status: function () {
-      services();
-      return {
-        http: !!_http, chat: !!_chat, auth: !!_auth,
-        seen: order.length, hits: stat.hits, sent: stat.sent,
-        got: stat.got, coin: stat.coin, last: stat.last, fail: stat.nf
-      };
-    },
-    grab: grab,
-    sweep: sweep,
-    reset: function () { try { localStorage.removeItem(LS_KEY); } catch (e) {} return this.status(); }
-  };
-})();
-;/* ---- 10. 小黑屋自动学习（/darkroom 每分钟点「我已学习」） ---- *//* ================= 10. 小黑屋自动学习（/darkroom） =================
+;/* ---- 9. 小黑屋自动学习（/darkroom 每分钟点「我已学习」） ---- *//* ================= 10. 小黑屋自动学习（/darkroom） =================
    原理：/darkroom 页面只有一个「我已学习」按钮，每点一次会重新请求
    GET /User/DarkRoom，成功后按钮进入 60 秒冷却（Angular setTimeout
    show=true,60000）。服务端按 duration 倒计时，离线不计时。
@@ -4821,7 +4638,7 @@ window.__mlLeaveScan=mlScan;
     else boot();
 })();
 ;
-;/* ---- 11. 上传队列持久化 / 断点续跑 / 保活 ---- *//* ================= 11. 上传队列持久化 / 断点续跑 / 每项进度条 =================
+;/* ---- 10. 上传队列持久化 / 断点续跑 / 保活 ---- *//* ================= 11. 上传队列持久化 / 断点续跑 / 每项进度条 =================
    1) 刷新即丢：选中的文件存进 IndexedDB（存 Blob 原样，不存 base64）。
    2) 断点续跑：pending / sent / fail / done；刷新时 sent 回退 pending 重跑。
    3) 熄屏/切后台：Screen Wake Lock + 0 增益振荡器，降低被冻结概率。
@@ -5256,7 +5073,7 @@ window.__mlLeaveScan=mlScan;
         });
     });
 })();
-;/* ---- 12. 账号备份 / 切换（本地凭证快照） ---- *//* 账号备份 / 切换（纯本地凭证快照）
+;/* ---- 11. 账号备份 / 切换（本地凭证快照） ---- *//* 账号备份 / 切换（纯本地凭证快照）
    入口：由 web_tools.js 的 ⋯ 工具条「账号」子项调用 window.__mlAcctUI.open()
    做的事：
      1. 启动时把当前身份快照进 __mlAccounts（同号去重，只刷新 token）；
@@ -5339,6 +5156,15 @@ window.__mlLeaveScan=mlScan;
     if (rec.site) wr(F.site, rec.site); else del(F.site);
     toast('已切换，正在刷新…');
     setTimeout(function () { try { location.reload(); } catch (e) {} }, 160);
+  }
+
+  /* 开新号：备份当前 → 清本地身份 → 刷新，服务端在 /welcome 发新游客身份。
+     App 端功能中心也直接调这个（不经过面板）。返回快照结果，便于回调里提示。 */
+  function newAccount() {
+    var r = snapshot();
+    ['User', 'Token', 'Key', 'Mask'].forEach(function (k) { del(k); });
+    setTimeout(function () { try { location.reload(); } catch (e) {} }, 300);
+    return r;
   }
 
   /* ---------------- 面板 ---------------- */
@@ -5486,11 +5312,9 @@ window.__mlLeaveScan=mlScan;
 
     bar.appendChild(btn('开新号', 'background:rgba(255,190,90,.18);border:1px solid rgba(255,200,110,.45);color:#f5cf8a;', function () {
       if (!confirm('先把当前号备份，然后清空本地身份并刷新，服务端会分配一个新的游客号。\n（备份列表不会丢；当前号已自动存进列表）继续？')) return;
-      var r = snapshot();
-      ['User', 'Token', 'Key', 'Mask'].forEach(function (k) { del(k); });
+      var r = newAccount();
       if (!r.ok) setStatus('当前身份未取到，已直接清空 → 刷新后是新号', false);
       else setStatus('当前号已存为「' + (load()[0] && load()[0].name || '') + '」，正在刷新换新号…', true);
-      setTimeout(function () { try { location.reload(); } catch (e) {} }, 550);
     }));
 
     bar.appendChild(btn('导出', 'background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.15);color:#cfd8e3;', function () {
@@ -5543,9 +5367,9 @@ window.__mlLeaveScan=mlScan;
   window.addEventListener('beforeunload', function () { try { snapshot(); } catch (e) {} });
 
   /* 供工具条调用 */
-  window.__mlAcctUI = { open: openPanel, close: closePanel, snapshot: snapshot, list: load };
+  window.__mlAcctUI = { open: openPanel, close: closePanel, snapshot: snapshot, list: load, newAccount: newAccount, switchTo: switchTo };
 })();
-;/* ---- 13. 重新授权页（/user/verify）自动填站点信息 ---- *//* 重新授权页自动填充（/user/verify）
+;/* ---- 12. 重新授权页（/user/verify）自动填站点信息 ---- *//* 重新授权页自动填充（/user/verify）
    场景：游客号连续三天未登录，服务端要求重新授权，前端进入 /user/verify，
         要求手填「站点名」「站点地址」，且必须与 auth.SiteName / auth.SiteUrl 完全一致。
    这两个值的真实来源就是 localStorage 的 sname / surl（缺省 nxlt / www.nxlt.org），
@@ -5600,6 +5424,7 @@ window.__mlLeaveScan=mlScan;
   function isBlank(inp) { return !inp.value || !inp.value.trim(); }
 
   function fill() {
+    if (window.__mlVerifyAutoOn === false) return;
     if (!/^\/user\/verify\b/i.test(location.pathname)) return;
     var ins = inputs();
     if (ins.length < 2) return;
@@ -5624,7 +5449,7 @@ window.__mlLeaveScan=mlScan;
 
   window.addEventListener('popstate', function () { tried = 0; });
 })();
-;/* ---- 14. 新游客身份自动化（/welcome 勾协议+访客访问+补站点） ---- *//* 新游客身份自动化（/welcome）
+;/* ---- 13. 新游客身份自动化（/welcome 勾协议+访客访问+补站点） ---- *//* 新游客身份自动化（/welcome）
    实测链路（27chat.me，2026-12-24）：
      /welcome 共 7 屏，前 6 屏各一个「继续」，末屏是：
        ion-checkbox（必须勾：平台服务协议/社区行为规范/小黑屋处罚条例）
@@ -5645,10 +5470,12 @@ window.__mlLeaveScan=mlScan;
 (function () {
   if (window.__mlWelcomeAutoInstalled) return;
   window.__mlWelcomeAutoInstalled = 1;
-  if (!/^\/welcome\b/i.test(location.pathname)) return;
 
   var MODE = '1';
-  try { MODE = localStorage.getItem('__mlWelcomeAutoMode') || '1'; } catch (e) {}
+  try {
+    if (typeof window.__mlWelcomeAutoMode === 'string' && window.__mlWelcomeAutoMode) MODE = window.__mlWelcomeAutoMode;
+    else MODE = localStorage.getItem('__mlWelcomeAutoMode') || '1';
+  } catch (e) { MODE = '1'; }
   if (MODE === '0') return;
 
   var rd = function (k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
@@ -5680,6 +5507,8 @@ window.__mlLeaveScan=mlScan;
   }
 
   function step() {
+    /* 只在 /welcome 生效；App 端 SPA 跳转不重新注入，故放在轮询里判定 */
+    if (!/^\/welcome\b/i.test(location.pathname)) return;
     /* 已有身份 → 立即停手 */
     if ((rd('User') || '').length > 10) return stop('has-identity');
 
@@ -5735,8 +5564,8 @@ window.__mlLeaveScan=mlScan;
     if (done.check >= 4 && done.vistor >= 3 && !document.querySelector('ion-modal')) stop('exhausted');
   }, 700);
 
-  /* 60 秒后自停，避免长期空转 */
-  setTimeout(function () { stop('timeout'); }, 60000);
+  /* 10 分钟后自停，避免长期空转 */
+  setTimeout(function () { stop('timeout'); }, 600000);
   window.__mlWelcomeUI = { mode: MODE, stop: stop };
 })();
 ;} catch (e) { try { console.warn('[ml] init error', e); } catch (x) {} }}if (!IS_ZG) {    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __mlMain);    else __mlMain();}/* ---------------- 找人站 ---------------- */
@@ -6170,4 +5999,4 @@ window.__mlLeaveScan=mlScan;
     } else {
         boot();
     }
-})();;})();/* ================= 在线更新 =================   主源 raw.githubusercontent（国内可直连，CORS *），jsDelivr 兜底。   清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */(function () {    'use strict';    var LOCAL_VER = '2.1.35';    var BASES = [        'https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main',        'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',        'https://tianxinshanbian.github.io/via-scripts'    ];    var META_FILE = 'version-zhaogeren';    var MARK = '__VIA_UPD_ZG';    var INSTALL = BASES[0] + '/zhaogeren-photo.user.js';    var LS_AT = 'vsu_zg_at';    var CHECK_GAP = 12 * 60 * 60 * 1000;    function newer(cur, remote) {        var a = String(cur).split('.'), b = String(remote).split('.');        for (var i = 0; i < Math.max(a.length, b.length); i++) {            var x = parseInt(a[i] || 0, 10) || 0, y = parseInt(b[i] || 0, 10) || 0;            if (x !== y) return y > x;        }        return false;    }    function fetchJson(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        var tm = setTimeout(function () { fin(null); }, ms);        try {            fetch(url, { cache: 'no-store', credentials: 'omit' })                .then(function (r) { return r.ok ? r.json() : null; })                .then(function (o) { clearTimeout(tm); fin(o || null); })                .catch(function () { clearTimeout(tm); fin(null); });        } catch (e) { clearTimeout(tm); fin(null); }    }    function loadScript(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        try { window[MARK] = null; } catch (e) {}        var s = document.createElement('script');        var tm = setTimeout(function () { fin(window[MARK] || null); }, ms);        s.onload = function () { clearTimeout(tm); fin(window[MARK] || null); };        s.onerror = function () { clearTimeout(tm); fin(null); };        s.src = url;        (document.head || document.documentElement).appendChild(s);    }    function loadMeta(cb) {        var i = 0;        function next() {            if (i >= BASES.length) return cb(null);            var base = BASES[i++];            var jUrl = base + '/' + META_FILE + '.json?t=' + Date.now();            fetchJson(jUrl, 4000, function (o) {                if (o && o.version) return cb(o);                loadScript(base + '/' + META_FILE + '.js?t=' + Date.now(), 4000, function (o2) {                    if (o2 && o2.version) cb(o2); else next();                });            });        }        next();    }    function showBar(meta) {        if (!document.body || document.getElementById('mlupd-bar')) return;        var bar = document.createElement('div');        bar.id = 'mlupd-bar';        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:2147483645;' +            'display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;' +            'background:rgba(28,32,38,.97);color:#f2f0ea;box-shadow:0 6px 22px rgba(0,0,0,.4);' +            'font:13px/1.45 -apple-system,"Microsoft YaHei",sans-serif;';        var t = document.createElement('div');        t.style.cssText = 'flex:1;min-width:0;';        t.innerHTML = '<b>脚本有新版本 v' + meta.version + '</b>' +            '<span style="color:#9aa3ad;margin-left:6px">当前 ' + LOCAL_VER + '</span>';        var go = document.createElement('a');        go.href = meta.url || INSTALL;        go.textContent = '立即更新';        go.style.cssText = 'flex:none;color:#ffd479;font-weight:600;text-decoration:none;' +            'padding:7px 12px;border:1px solid rgba(255,212,121,.35);border-radius:8px;';        var x = document.createElement('span');        x.textContent = '×';        x.style.cssText = 'flex:none;padding:7px 8px;color:#9aa3ad;font-size:16px;line-height:1;cursor:pointer;';        x.onclick = function () { if (bar.parentNode) bar.parentNode.removeChild(bar); };        bar.appendChild(t);        bar.appendChild(go);        bar.appendChild(x);        document.body.appendChild(bar);    }    function check() {        try {            var last = 0;            try { last = parseInt(localStorage.getItem(LS_AT) || '0', 10) || 0; } catch (e) {}            if (last && Date.now() - last < CHECK_GAP) return;            loadMeta(function (m) {                try { localStorage.setItem(LS_AT, String(Date.now())); } catch (e) {}                if (!m || !m.version) return;                if (!newer(LOCAL_VER, m.version)) return;                showBar(m);            });        } catch (e) {}    }    if (document.readyState === 'complete') setTimeout(check, 1200);    else window.addEventListener('load', function () { setTimeout(check, 1200); });})();
+})();;})();/* ================= 在线更新 =================   主源 raw.githubusercontent（国内可直连，CORS *），jsDelivr 兜底。   清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */(function () {    'use strict';    var LOCAL_VER = '2.1.36';    var BASES = [        'https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main',        'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',        'https://tianxinshanbian.github.io/via-scripts'    ];    var META_FILE = 'version-zhaogeren';    var MARK = '__VIA_UPD_ZG';    var INSTALL = BASES[0] + '/zhaogeren-photo.user.js';    var LS_AT = 'vsu_zg_at';    var CHECK_GAP = 12 * 60 * 60 * 1000;    function newer(cur, remote) {        var a = String(cur).split('.'), b = String(remote).split('.');        for (var i = 0; i < Math.max(a.length, b.length); i++) {            var x = parseInt(a[i] || 0, 10) || 0, y = parseInt(b[i] || 0, 10) || 0;            if (x !== y) return y > x;        }        return false;    }    function fetchJson(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        var tm = setTimeout(function () { fin(null); }, ms);        try {            fetch(url, { cache: 'no-store', credentials: 'omit' })                .then(function (r) { return r.ok ? r.json() : null; })                .then(function (o) { clearTimeout(tm); fin(o || null); })                .catch(function () { clearTimeout(tm); fin(null); });        } catch (e) { clearTimeout(tm); fin(null); }    }    function loadScript(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        try { window[MARK] = null; } catch (e) {}        var s = document.createElement('script');        var tm = setTimeout(function () { fin(window[MARK] || null); }, ms);        s.onload = function () { clearTimeout(tm); fin(window[MARK] || null); };        s.onerror = function () { clearTimeout(tm); fin(null); };        s.src = url;        (document.head || document.documentElement).appendChild(s);    }    function loadMeta(cb) {        var i = 0;        function next() {            if (i >= BASES.length) return cb(null);            var base = BASES[i++];            var jUrl = base + '/' + META_FILE + '.json?t=' + Date.now();            fetchJson(jUrl, 4000, function (o) {                if (o && o.version) return cb(o);                loadScript(base + '/' + META_FILE + '.js?t=' + Date.now(), 4000, function (o2) {                    if (o2 && o2.version) cb(o2); else next();                });            });        }        next();    }    function showBar(meta) {        if (!document.body || document.getElementById('mlupd-bar')) return;        var bar = document.createElement('div');        bar.id = 'mlupd-bar';        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:2147483645;' +            'display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;' +            'background:rgba(28,32,38,.97);color:#f2f0ea;box-shadow:0 6px 22px rgba(0,0,0,.4);' +            'font:13px/1.45 -apple-system,"Microsoft YaHei",sans-serif;';        var t = document.createElement('div');        t.style.cssText = 'flex:1;min-width:0;';        t.innerHTML = '<b>脚本有新版本 v' + meta.version + '</b>' +            '<span style="color:#9aa3ad;margin-left:6px">当前 ' + LOCAL_VER + '</span>';        var go = document.createElement('a');        go.href = meta.url || INSTALL;        go.textContent = '立即更新';        go.style.cssText = 'flex:none;color:#ffd479;font-weight:600;text-decoration:none;' +            'padding:7px 12px;border:1px solid rgba(255,212,121,.35);border-radius:8px;';        var x = document.createElement('span');        x.textContent = '×';        x.style.cssText = 'flex:none;padding:7px 8px;color:#9aa3ad;font-size:16px;line-height:1;cursor:pointer;';        x.onclick = function () { if (bar.parentNode) bar.parentNode.removeChild(bar); };        bar.appendChild(t);        bar.appendChild(go);        bar.appendChild(x);        document.body.appendChild(bar);    }    function check() {        try {            var last = 0;            try { last = parseInt(localStorage.getItem(LS_AT) || '0', 10) || 0; } catch (e) {}            if (last && Date.now() - last < CHECK_GAP) return;            loadMeta(function (m) {                try { localStorage.setItem(LS_AT, String(Date.now())); } catch (e) {}                if (!m || !m.version) return;                if (!newer(LOCAL_VER, m.version)) return;                showBar(m);            });        } catch (e) {}    }    if (document.readyState === 'complete') setTimeout(check, 1200);    else window.addEventListener('load', function () { setTimeout(check, 1200); });})();
