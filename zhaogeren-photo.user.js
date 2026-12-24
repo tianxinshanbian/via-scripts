@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.24
+// @version      2.1.25
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁·小黑屋自动学习·上传队列持久化断点续跑 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -2609,11 +2609,18 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
     inp.click();
     return true;
   }
-  function readFile(f) {
+  function readFile(f, onProg) {
     return new Promise(function (res) {
       var r = new FileReader();
       r.onload = function () { res(r.result); };
       r.onerror = function () { res(null); };
+      if (onProg) {
+        try {
+          r.onprogress = function (e) {
+            if (e && e.lengthComputable && e.total) { try { onProg(e.loaded / e.total); } catch (err) {} }
+          };
+        } catch (e) {}
+      }
       r.readAsDataURL(f);
     });
   }
@@ -2645,6 +2652,7 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
   function uploadOne(item) {
     var img = findImg();
     if (!img) return Promise.resolve(null);
+    try { if (window.__mlUpQ && window.__mlUpQ.bindUpload) window.__mlUpQ.bindUpload(item.__idx); } catch (e) {}
     return new Promise(function (res) {
       var done = false;
       function fin(v) { if (done) return; done = true; res(v); }
@@ -2693,14 +2701,17 @@ function uploadFiles(files, cb) {
     (function next() {
       if (i >= files.length) { if (cb) cb(-1, true); setBtn('\u21e7\u8868\u60c5'); mlProg('\u4e0a\u4f20\u5b8c\u6210\uff1a\u6210\u529f ' + ok + (fail ? ('\uff0c\u5931\u8d25 ' + fail) : '') + (lastErr ? ('\n' + lastErr) : ''), fail ? '#ffb0a8' : '#9fe0a3', 2600); toast('\u4e0a\u4f20\u8868\u60c5\u5b8c\u6210\uff1a\u6210\u529f ' + ok + (fail ? ('\uff0c\u5931\u8d25 ' + fail + (lastErr ? '\uff08' + lastErr + '\uff09' : '')) : '')); return; }
       var idx = i, f = files[i++], isVideo = /^video\//.test(f.type);
+      if (cb) { try { cb(idx, undefined, 'begin'); } catch (e) {} }
       setBtn('\u4e0a\u4f20 ' + i + '/' + files.length);
       mlProg('\u4e0a\u4f20\u4e2d ' + i + '/' + files.length + (fail ? ('\n\u5df2\u5931\u8d25 ' + fail + (lastErr ? ('\uff1a' + lastErr) : '')) : ''));
-      readFile(f).then(function (dataUrl) {
+      readFile(f, function (pp) { if (cb) { try { cb(idx, undefined, 'read', pp); } catch (e) {} } }).then(function (dataUrl) {
         if (!dataUrl) { fail++; lastErr = '\u8bfb\u53d6\u6587\u4ef6\u5931\u8d25'; if (cb) cb(idx, false); return next(); }
         var prep = isVideo ? videoCover(f).then(function (cover) {
           return { site: 1, media: 2, add: 0, url: cover ? (dataUrl + '\u2235' + cover) : dataUrl };
         }) : Promise.resolve({ site: 1, media: 1, add: 0, url: dataUrl });
         prep.then(function (item) {
+          item.__idx = idx;
+          if (cb) { try { cb(idx, undefined, 'post'); } catch (e) {} }
           uploadOne(item).then(function (r) {
             if (!r || !r.url || r.state < 0) {
           fail++;
@@ -4765,24 +4776,26 @@ window.__mlLeaveScan=mlScan;
 
 ;
 /* ---- 11. 上传队列持久化 / 断点续跑 / 保活 ---- */
-/* ================= 11. 上传队列持久化 / 断点续跑 / 保活 =================
-   解决三件事：
-   1) 刷新即丢：选中的文件存进 IndexedDB（存 Blob 原样，不存 base64），
-      页面恢复后队列还在，重启浏览器也还在。
-   2) 断点续跑：每条记录 pending / sent / fail / done。
-      刷新时把上轮 in-flight 的 sent 回退为 pending；已完成的直接删掉，
-      所以重跑只补没传完的（单条文件没有分片，只能整条重来）。
-   3) 熄屏/切后台：运行期间申请 Screen Wake Lock + 挂一个 0 增益振荡器，
-      让页面被判为活跃媒体页，降低被冻结的概率（真后台仍需 App 侧 Service）。
+/* ================= 11. 上传队列持久化 / 断点续跑 / 每项进度条 =================
+   1) 刷新即丢：选中的文件存进 IndexedDB（存 Blob 原样，不存 base64）。
+   2) 断点续跑：pending / sent / fail / done；刷新时 sent 回退 pending 重跑。
+   3) 熄屏/切后台：Screen Wake Lock + 0 增益振荡器，降低被冻结概率。
+   4) v2.1.25 每项进度条：左下角面板逐条显示
+        读文件 0~40%（FileReader 真实 progress）
+        POST /Upload 42~95%（hook XHR upload.progress 真实字节比）
+        入库成功 100%（短暂展示后移出队列）
 
    与站点原链路的关系：队列只负责“把文件按顺序喂给 uploadFiles”，
-   真正的 POST /Upload 与入库仍走 _media_full.js 的原函数，不复制一套上传逻辑。 */
+   真正的 POST /Upload 与入库仍走 _media_full.js 的原函数。 */
 (function () {
     if (window.__mlUpQ) return;
 
     var DB = 'ml_uplq', STORE = 'q', VER = 1;
-    var running = false, wl = null, ac = null, badge = null;
+    var running = false, wl = null, ac = null;
+    var panel = null, pTitle = null, pBody = null;
+    var curId = null, pct = {}, doneSnap = [], paintTimer = null;
 
+    /* ---------- IndexedDB ---------- */
     function openDb() {
         return new Promise(function (res) {
             try {
@@ -4798,7 +4811,6 @@ window.__mlLeaveScan=mlScan;
             } catch (e) { res(null); }
         });
     }
-
     function getAll() {
         return openDb().then(function (db) {
             if (!db) return [];
@@ -4811,7 +4823,6 @@ window.__mlLeaveScan=mlScan;
             });
         });
     }
-
     function addRecs(recs) {
         return openDb().then(function (db) {
             if (!db || !recs.length) return 0;
@@ -4829,20 +4840,6 @@ window.__mlLeaveScan=mlScan;
             });
         });
     }
-
-    function getOne(id) {
-        return openDb().then(function (db) {
-            if (!db) return null;
-            return new Promise(function (res) {
-                try {
-                    var rq = db.transaction(STORE, 'readonly').objectStore(STORE).get(id);
-                    rq.onsuccess = function () { res(rq.result || null); };
-                    rq.onerror = function () { res(null); };
-                } catch (e) { res(null); }
-            });
-        });
-    }
-
     function putRec(rec) {
         return openDb().then(function (db) {
             if (!db || !rec) return 0;
@@ -4850,7 +4847,6 @@ window.__mlLeaveScan=mlScan;
             return 1;
         });
     }
-
     function delRec(id) {
         return openDb().then(function (db) {
             if (!db) return 0;
@@ -4858,7 +4854,6 @@ window.__mlLeaveScan=mlScan;
             return 1;
         });
     }
-
     function clearAll() {
         return openDb().then(function (db) {
             if (!db) return 0;
@@ -4866,7 +4861,6 @@ window.__mlLeaveScan=mlScan;
             return 1;
         });
     }
-
     function fpOf(f) { return [f.name || '', f.size || 0, f.lastModified || 0].join('|'); }
 
     /* ---------- 保活 ---------- */
@@ -4901,48 +4895,157 @@ window.__mlLeaveScan=mlScan;
         }
     });
 
-    /* ---------- 进度角标 ---------- */
-    function paint() {
-        getAll().then(function (rows) {
-            var p = 0, f = 0;
-            rows.forEach(function (r) {
-                if (r.status === 'pending' || r.status === 'sent') p++;
-                else if (r.status === 'fail') f++;
-            });
-            if (!p && !f) {
-                if (badge && badge.parentNode) { try { badge.parentNode.removeChild(badge); } catch (e) {} }
-                badge = null;
-                return;
-            }
-            if (!badge || !badge.parentNode) {
-                badge = document.createElement('div');
-                badge.id = '__mlUpQBadge';
-                badge.style.cssText = 'position:fixed;left:10px;bottom:150px;z-index:2147483646;'
-                    + 'padding:6px 10px;border-radius:9px;background:rgba(18,20,26,.93);color:#ffd24d;'
-                    + 'font:12px/1.4 system-ui,-apple-system,"Microsoft YaHei",sans-serif;'
-                    + 'border:1px solid rgba(255,210,77,.28);cursor:pointer;user-select:none;';
-                badge.title = '点击：失败项重试 / 长按：清空队列';
-                var longT = null, longFired = false;
-                badge.onclick = function () {
-                    if (longFired) { longFired = false; return; }
-                    retry();
-                };
-                var st = function () {
-                    longFired = false;
-                    longT = setTimeout(function () { longFired = true; reset(); }, 600);
-                };
-                var en = function () { if (longT) { clearTimeout(longT); longT = null; } };
-                badge.addEventListener('touchstart', st, { passive: true });
-                badge.addEventListener('touchend', en);
-                badge.addEventListener('touchcancel', en);
-                badge.addEventListener('mousedown', st);
-                badge.addEventListener('mouseup', en);
-                badge.addEventListener('mouseleave', en);
-                (document.body || document.documentElement).appendChild(badge);
-            }
-            badge.textContent = '上传队列 · 待传 ' + p + (f ? (' · 失败 ' + f) : '');
+    /* ---------- 逐项进度面板 ---------- */
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
         });
     }
+    function fmt(n) {
+        n = Number(n) || 0;
+        if (n >= 1048576) return (n / 1048576).toFixed(1) + 'M';
+        if (n >= 1024) return Math.round(n / 1024) + 'K';
+        return n + 'B';
+    }
+    function colorOf(st) {
+        return st === 'done' ? '#22c55e' : st === 'fail' ? '#ef4444' : st === 'sent' ? '#3b82f6' : '#5b6472';
+    }
+    function labelOf(st, p) {
+        if (st === 'done') return '完成';
+        if (st === 'fail') return '失败';
+        if (st === 'sent') return (p >= 42 ? '上传 ' : '读取 ') + Math.round(p) + '%';
+        return '等待';
+    }
+    function rowHtml(name, size, st, p) {
+        var c = colorOf(st), w = Math.max(1.5, Math.min(100, Number(p) || 0));
+        var nm = esc(name || 'file');
+        if (nm.length > 15) nm = nm.slice(0, 14) + '…';
+        var live = st === 'sent';
+        return '<div style="padding:5px 2px 4px;">'
+            + '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-bottom:3px;">'
+            + '<span style="color:#dfe3ea;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">' + nm + '</span>'
+            + '<span style="color:' + c + ';flex:none;font-variant-numeric:tabular-nums;font-size:11px;">' + labelOf(st, p) + '</span>'
+            + '</div>'
+            + '<div style="height:4px;border-radius:3px;background:rgba(255,255,255,.10);overflow:hidden;">'
+            + '<div style="height:100%;width:' + w + '%;background:' + c + ';border-radius:3px;'
+            + 'transition:width .25s ease;' + (live ? 'box-shadow:0 0 6px ' + c + '55;' : '') + '"></div></div>'
+            + '<div style="color:#6b7280;font-size:10px;margin-top:2px;font-variant-numeric:tabular-nums;">' + fmt(size) + '</div>'
+            + '</div>';
+    }
+
+    function ensurePanel() {
+        if (panel && panel.parentNode) return panel;
+        panel = document.createElement('div');
+        panel.id = '__mlUpPanel';
+        panel.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483646;width:216px;'
+            + 'max-width:calc(100vw - 16px);background:rgba(15,17,22,.95);'
+            + 'border:1px solid rgba(255,255,255,.12);border-radius:11px;'
+            + 'box-shadow:0 8px 24px rgba(0,0,0,.55);color:#e6e8ec;overflow:hidden;'
+            + 'font:12px/1.35 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;'
+            + 'backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);';
+        pTitle = document.createElement('div');
+        pTitle.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;'
+            + 'padding:7px 10px;background:rgba(255,210,77,.10);color:#ffd24d;font-weight:700;font-size:12px;';
+        pBody = document.createElement('div');
+        pBody.style.cssText = 'max-height:196px;overflow-y:auto;padding:3px 9px 5px;-webkit-overflow-scrolling:touch;';
+        var foot = document.createElement('div');
+        foot.style.cssText = 'padding:5px 10px 7px;color:#7b8496;font-size:10.5px;border-top:1px solid rgba(255,255,255,.07);';
+        foot.textContent = '点：失败重试 · 长按：清空队列';
+        panel.appendChild(pTitle); panel.appendChild(pBody); panel.appendChild(foot);
+
+        var longT = null, longFired = false;
+        panel.onclick = function () {
+            if (longFired) { longFired = false; return; }
+            retry();
+        };
+        var st = function () { longFired = false; longT = setTimeout(function () { longFired = true; reset(); }, 600); };
+        var en = function () { if (longT) { clearTimeout(longT); longT = null; } };
+        panel.addEventListener('touchstart', st, { passive: true });
+        panel.addEventListener('touchend', en);
+        panel.addEventListener('touchcancel', en);
+        panel.addEventListener('mousedown', st);
+        panel.addEventListener('mouseup', en);
+        panel.addEventListener('mouseleave', en);
+
+        (document.body || document.documentElement).appendChild(panel);
+        return panel;
+    }
+
+    function paint() {
+        getAll().then(function (rows) {
+            var act = rows.filter(function (r) {
+                return r.status === 'pending' || r.status === 'sent' || r.status === 'fail';
+            });
+            var now = Date.now();
+            doneSnap = doneSnap.filter(function (d) { return now - d.t < 2200; });
+
+            if (!act.length && !doneSnap.length && !running) {
+                if (panel && panel.parentNode) { try { panel.parentNode.removeChild(panel); } catch (e) {} }
+                panel = null; pTitle = null; pBody = null;
+                return;
+            }
+            ensurePanel();
+
+            var failN = 0;
+            act.forEach(function (r) { if (r.status === 'fail') failN++; });
+            var right = (doneSnap.length ? (doneSnap.length + ' 完成 · ') : '')
+                + (act.length ? ('剩 ' + act.length) : '已完成')
+                + (failN ? (' · 失败 ' + failN) : '');
+            pTitle.innerHTML = '<span>上传队列</span><span style="font-weight:600;color:'
+                + (failN ? '#fca5a5' : '#c3c9d4') + ';font-size:11px;">' + right + '</span>';
+
+            var html = '';
+            doneSnap.forEach(function (d) {
+                html += rowHtml(d.name, d.size, 'done', 100);
+            });
+            act.forEach(function (r) {
+                var p = r.status === 'pending' ? 0
+                    : r.status === 'fail' ? (pct[r.id] || 0)
+                    : (pct[r.id] != null ? pct[r.id] : 42);
+                html += rowHtml(r.name, r.size, r.status, p);
+            });
+            pBody.innerHTML = html;
+        });
+    }
+
+    function schedulePaint() {
+        if (paintTimer) return;
+        paintTimer = setTimeout(function () { paintTimer = null; paint(); }, 160);
+    }
+    function setPct(id, v) {
+        if (id == null) return;
+        pct[id] = Math.max(0, Math.min(100, Math.round(v)));
+        schedulePaint();
+    }
+
+    /* ---------- XHR hook：拿 POST /Upload 的真实字节进度 ---------- */
+    (function hookXhr() {
+        try {
+            var P = window.XMLHttpRequest && window.XMLHttpRequest.prototype;
+            if (!P || P.__mlUpHooked) return;
+            P.__mlUpHooked = 1;
+            var oOpen = P.open, oSend = P.send;
+            P.open = function (m, u) {
+                try { this.__mlUpUrl = String(u || ''); } catch (e) {}
+                return oOpen.apply(this, arguments);
+            };
+            P.send = function () {
+                try {
+                    if (curId != null && this.upload && /\/Upload(\?|$|\/)/i.test(this.__mlUpUrl || '')) {
+                        var id = curId, total = null;
+                        this.upload.addEventListener('progress', function (e) {
+                            if (e && e.lengthComputable && e.total) {
+                                total = e.total;
+                                setPct(id, 42 + (e.loaded / e.total) * 53);
+                            }
+                        });
+                        this.upload.addEventListener('load', function () { setPct(id, 95); });
+                    }
+                } catch (e) {}
+                return oSend.apply(this, arguments);
+            };
+        } catch (e) {}
+    })();
 
     /* ---------- 队列执行 ---------- */
     function run() {
@@ -4978,12 +5081,14 @@ window.__mlLeaveScan=mlScan;
             if (!files.length || !coll || typeof coll.uploadFiles !== 'function') {
                 running = false; keepAlive(false); paint(); return;
             }
+            window.__mlUpCurMap = idOf;
 
             var finished = false;
             function fin() {
                 if (finished) return;
                 finished = true;
                 running = false;
+                curId = null;
                 keepAlive(false);
                 paint();
                 setTimeout(function () {
@@ -4995,12 +5100,24 @@ window.__mlLeaveScan=mlScan;
             }
 
             try {
-                coll.uploadFiles(files, function (idx, ok) {
+                coll.uploadFiles(files, function (idx, ok, phase, pp) {
                     if (idx < 0) { fin(); return; }
                     var id = idOf[idx];
                     if (id == null) return;
-                    if (ok) delRec(id); else putRec({ id: id, fp: pend[idx].fp, name: pend[idx].name, size: pend[idx].size, type: pend[idx].type, blob: pend[idx].blob, status: 'fail', ts: pend[idx].ts });
-                    paint();
+                    var rec = pend[idx] || {};
+                    if (phase === 'begin') { curId = id; setPct(id, 1); return; }
+                    if (phase === 'read') { setPct(id, 1 + (Number(pp) || 0) * 40); return; }
+                    if (phase === 'post') { curId = id; setPct(id, 42); return; }
+
+                    curId = null;
+                    if (ok) {
+                        pct[id] = 100;
+                        doneSnap.push({ name: rec.name, size: rec.size, t: Date.now() });
+                        delRec(id);
+                    } else {
+                        putRec({ id: id, fp: rec.fp, name: rec.name, size: rec.size, type: rec.type, blob: rec.blob, status: 'fail', ts: rec.ts });
+                    }
+                    schedulePaint();
                 });
             } catch (e) { fin(); return; }
 
@@ -5028,6 +5145,7 @@ window.__mlLeaveScan=mlScan;
             var fails = rows.filter(function (r) { return r.status === 'fail'; });
             if (!fails.length) { run(); return 0; }
             var ps = fails.map(function (r) {
+                delete pct[r.id];
                 return putRec({ id: r.id, fp: r.fp, name: r.name, size: r.size, type: r.type, blob: r.blob, status: 'pending', ts: r.ts });
             });
             return Promise.all(ps).then(function () { run(); return fails.length; });
@@ -5037,6 +5155,8 @@ window.__mlLeaveScan=mlScan;
     function reset() {
         return clearAll().then(function () {
             running = false;
+            curId = null;
+            pct = {}; doneSnap = [];
             keepAlive(false);
             paint();
             return 1;
@@ -5050,7 +5170,15 @@ window.__mlLeaveScan=mlScan;
         reset: reset,
         list: getAll,
         keepAlive: keepAlive,
-        state: function () { return { running: running, wakeLock: !!wl, audio: ac ? ac.state : '' }; }
+        /* 由 _media_full.uploadOne 在发 POST 前调用，把“当前项”绑到 XHR 进度 */
+        bindUpload: function (idx) {
+            try {
+                var m = window.__mlUpCurMap;
+                if (idx != null && m && m[idx] != null) curId = m[idx];
+            } catch (e) {}
+        },
+        pct: function () { var o = {}; for (var k in pct) o[k] = pct[k]; return o; },
+        state: function () { return { running: running, wakeLock: !!wl, audio: ac ? ac.state : '', curId: curId }; }
     };
 
     /* 冷启动：上一轮中断的 sent 一律回退成 pending，然后自动续跑 */
@@ -5516,7 +5644,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.24';
+    var LOCAL_VER = '2.1.25';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
