@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.22
-// @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
+// @version      2.1.23
+// @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁·小黑屋自动学习·上传队列持久化断点续跑 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
 // @match        *://*.27chat.me/*
@@ -2599,7 +2599,11 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
     inp.onchange = function () {
       var fs = Array.prototype.slice.call(inp.files || []);
       setTimeout(function () { try { inp.remove(); } catch (e) {} }, 200);
-      if (fs.length) uploadFiles(fs);
+      if (fs.length) {
+        /* v223 走持久队列：选完即落 IndexedDB，刷新/断网后可续跑；队列不可用时退回原直传 */
+        if (window.__mlUpQ && window.__mlUpQ.add) window.__mlUpQ.add(fs);
+        else uploadFiles(fs);
+      }
     };
     document.body.appendChild(inp);
     inp.click();
@@ -2680,19 +2684,19 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
       }
     } catch (e) {}
   }
-function uploadFiles(files) {
+function uploadFiles(files, cb) {
     var http = findHttp();
     if (!http) { toast('\u672a\u627e\u5230\u7ad9\u70b9\u670d\u52a1\uff0c\u8bf7\u5728\u804a\u5929\u9875\u4f7f\u7528'); return; }
     var i = 0, ok = 0, fail = 0, lastErr = '';
     setBtn('\u4e0a\u4f20 0/' + files.length);
     mlProg('\u4e0a\u4f20\u4e2d 0/' + files.length + '\n\u6b63\u5728\u4e0a\u4f20\u5230\u8868\u60c5\u5e93');
     (function next() {
-      if (i >= files.length) { setBtn('\u21e7\u8868\u60c5'); mlProg('\u4e0a\u4f20\u5b8c\u6210\uff1a\u6210\u529f ' + ok + (fail ? ('\uff0c\u5931\u8d25 ' + fail) : '') + (lastErr ? ('\n' + lastErr) : ''), fail ? '#ffb0a8' : '#9fe0a3', 2600); toast('\u4e0a\u4f20\u8868\u60c5\u5b8c\u6210\uff1a\u6210\u529f ' + ok + (fail ? ('\uff0c\u5931\u8d25 ' + fail + (lastErr ? '\uff08' + lastErr + '\uff09' : '')) : '')); return; }
-      var f = files[i++], isVideo = /^video\//.test(f.type);
+      if (i >= files.length) { if (cb) cb(-1, true); setBtn('\u21e7\u8868\u60c5'); mlProg('\u4e0a\u4f20\u5b8c\u6210\uff1a\u6210\u529f ' + ok + (fail ? ('\uff0c\u5931\u8d25 ' + fail) : '') + (lastErr ? ('\n' + lastErr) : ''), fail ? '#ffb0a8' : '#9fe0a3', 2600); toast('\u4e0a\u4f20\u8868\u60c5\u5b8c\u6210\uff1a\u6210\u529f ' + ok + (fail ? ('\uff0c\u5931\u8d25 ' + fail + (lastErr ? '\uff08' + lastErr + '\uff09' : '')) : '')); return; }
+      var idx = i, f = files[i++], isVideo = /^video\//.test(f.type);
       setBtn('\u4e0a\u4f20 ' + i + '/' + files.length);
       mlProg('\u4e0a\u4f20\u4e2d ' + i + '/' + files.length + (fail ? ('\n\u5df2\u5931\u8d25 ' + fail + (lastErr ? ('\uff1a' + lastErr) : '')) : ''));
       readFile(f).then(function (dataUrl) {
-        if (!dataUrl) { fail++; lastErr = '\u8bfb\u53d6\u6587\u4ef6\u5931\u8d25'; return next(); }
+        if (!dataUrl) { fail++; lastErr = '\u8bfb\u53d6\u6587\u4ef6\u5931\u8d25'; if (cb) cb(idx, false); return next(); }
         var prep = isVideo ? videoCover(f).then(function (cover) {
           return { site: 1, media: 2, add: 0, url: cover ? (dataUrl + '\u2235' + cover) : dataUrl };
         }) : Promise.resolve({ site: 1, media: 1, add: 0, url: dataUrl });
@@ -2706,6 +2710,7 @@ function uploadFiles(files) {
             if (it && it.size > 0) { try { if (window.AnonMsg && window.AnonMsg.emojiSrvLimit) window.AnonMsg.emojiSrvLimit(it.size); } catch (e) {} }
           } else { lastErr = '\u4e0a\u4f20\u65e0\u54cd\u5e94'; }
           log('upload fail ' + JSON.stringify(r).slice(0, 120));
+          if (cb) cb(idx, false);
           return next();
         }
             var realSite = Number(r.site) || 1, realMedia = Number(r.media) || item.media;
@@ -2713,12 +2718,13 @@ function uploadFiles(files) {
               if (srv && srv[norm(r.url)]) { log('\u5df2\u5728\u5e93\u4e2d\u8df3\u8fc7'); markSeen(r.url, 'dup'); return next(); }
               addOne({ site: realSite, url: r.url, media: realMedia }, http, findImg()).then(function (st) {
                 markSeen(r.url, st); if (st === 'added') ok++; else fail++;
+                if (cb) cb(idx, st === 'added');
                 log('\u5165\u5e93 ' + st);
                 setTimeout(next, 300);
               });
             });
           });
-        }, function (e) { fail++; log('prep err ' + (e && e.message)); next(); });
+        }, function (e) { fail++; log('prep err ' + (e && e.message)); if (cb) cb(idx, false); next(); });
       });
     })();
   }
@@ -2808,7 +2814,7 @@ function uploadFiles(files) {
     test: function (site, url) { enqueue([{ site: site || 1, url: url }]); return pending.length; },
     parseWs: parseWsFrame,
     pick: pick,
-    uploadFiles: function (files) { uploadFiles(Array.prototype.slice.call(files)); },
+    uploadFiles: function (files, cb) { uploadFiles(Array.prototype.slice.call(files), cb); },
     status: function () { return { mode: mode(), pending: pending.length, seen: Object.keys(seenMap()).length, http: !!findHttp(), img: !!findImg(), cache: !!findCache(), chat: !!findChat() }; },
     seen: seenMap,
     clearSeen: function () { localStorage.removeItem(KEY_SEEN); },
@@ -4140,8 +4146,10 @@ window.__mlLeaveScan=mlScan;
   }, true);
 
   function tick() {
-    var onChat = /^\/chat\//.test(location.pathname);
-    if (onChat) build();
+    /* v223 用户要求：工具条不再只在聊天页出现，登录后全站常驻；
+       仅登录/注册/欢迎这类未进入主界面的页面隐藏，避免挡住表单 */
+    var hide = /^\/(welcome|user\/login|user\/register|user\/verify|user\/init)\b/i.test(location.pathname);
+    if (!hide) build();
     else if (box) { try { box.remove(); } catch (e) {} box = null; group = null; main = null; isOpen = false; }
   }
 
@@ -4676,6 +4684,310 @@ window.__mlLeaveScan=mlScan;
 ;
 
 ;
+/* ---- 11. 上传队列持久化 / 断点续跑 / 保活 ---- */
+/* ================= 11. 上传队列持久化 / 断点续跑 / 保活 =================
+   解决三件事：
+   1) 刷新即丢：选中的文件存进 IndexedDB（存 Blob 原样，不存 base64），
+      页面恢复后队列还在，重启浏览器也还在。
+   2) 断点续跑：每条记录 pending / sent / fail / done。
+      刷新时把上轮 in-flight 的 sent 回退为 pending；已完成的直接删掉，
+      所以重跑只补没传完的（单条文件没有分片，只能整条重来）。
+   3) 熄屏/切后台：运行期间申请 Screen Wake Lock + 挂一个 0 增益振荡器，
+      让页面被判为活跃媒体页，降低被冻结的概率（真后台仍需 App 侧 Service）。
+
+   与站点原链路的关系：队列只负责“把文件按顺序喂给 uploadFiles”，
+   真正的 POST /Upload 与入库仍走 _media_full.js 的原函数，不复制一套上传逻辑。 */
+(function () {
+    if (window.__mlUpQ) return;
+
+    var DB = 'ml_uplq', STORE = 'q', VER = 1;
+    var running = false, wl = null, ac = null, badge = null;
+
+    function openDb() {
+        return new Promise(function (res) {
+            try {
+                var r = indexedDB.open(DB, VER);
+                r.onupgradeneeded = function () {
+                    var d = r.result;
+                    if (!d.objectStoreNames.contains(STORE)) {
+                        d.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
+                    }
+                };
+                r.onsuccess = function () { res(r.result); };
+                r.onerror = function () { res(null); };
+            } catch (e) { res(null); }
+        });
+    }
+
+    function getAll() {
+        return openDb().then(function (db) {
+            if (!db) return [];
+            return new Promise(function (res) {
+                try {
+                    var rq = db.transaction(STORE, 'readonly').objectStore(STORE).getAll();
+                    rq.onsuccess = function () { res(rq.result || []); };
+                    rq.onerror = function () { res([]); };
+                } catch (e) { res([]); }
+            });
+        });
+    }
+
+    function addRecs(recs) {
+        return openDb().then(function (db) {
+            if (!db || !recs.length) return 0;
+            return new Promise(function (res) {
+                var n = 0;
+                try {
+                    var st = db.transaction(STORE, 'readwrite').objectStore(STORE);
+                    recs.forEach(function (r) {
+                        var rq = st.add(r);
+                        rq.onsuccess = function () { n++; };
+                    });
+                    st.transaction.oncomplete = function () { res(n); };
+                    st.transaction.onerror = function () { res(n); };
+                } catch (e) { res(n); }
+            });
+        });
+    }
+
+    function getOne(id) {
+        return openDb().then(function (db) {
+            if (!db) return null;
+            return new Promise(function (res) {
+                try {
+                    var rq = db.transaction(STORE, 'readonly').objectStore(STORE).get(id);
+                    rq.onsuccess = function () { res(rq.result || null); };
+                    rq.onerror = function () { res(null); };
+                } catch (e) { res(null); }
+            });
+        });
+    }
+
+    function putRec(rec) {
+        return openDb().then(function (db) {
+            if (!db || !rec) return 0;
+            try { db.transaction(STORE, 'readwrite').objectStore(STORE).put(rec); } catch (e) {}
+            return 1;
+        });
+    }
+
+    function delRec(id) {
+        return openDb().then(function (db) {
+            if (!db) return 0;
+            try { db.transaction(STORE, 'readwrite').objectStore(STORE).delete(id); } catch (e) {}
+            return 1;
+        });
+    }
+
+    function clearAll() {
+        return openDb().then(function (db) {
+            if (!db) return 0;
+            try { db.transaction(STORE, 'readwrite').objectStore(STORE).clear(); } catch (e) {}
+            return 1;
+        });
+    }
+
+    function fpOf(f) { return [f.name || '', f.size || 0, f.lastModified || 0].join('|'); }
+
+    /* ---------- 保活 ---------- */
+    function keepAlive(on) {
+        try {
+            if (on) {
+                if (navigator.wakeLock && navigator.wakeLock.request) {
+                    navigator.wakeLock.request('screen').then(function (s) {
+                        wl = s;
+                        try { s.addEventListener('release', function () { wl = null; }); } catch (e) {}
+                    })['catch'](function () {});
+                }
+                var C = window.AudioContext || window.webkitAudioContext;
+                if (C && !ac) {
+                    ac = new C();
+                    var o = ac.createOscillator(), g = ac.createGain();
+                    g.gain.value = 0.00001;
+                    o.frequency.value = 30;
+                    o.connect(g); g.connect(ac.destination);
+                    o.start();
+                } else if (ac && ac.state === 'suspended') {
+                    ac.resume();
+                }
+            }
+        } catch (e) {}
+    }
+
+    document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') {
+            if (running) keepAlive(true);
+            setTimeout(paint, 200);
+        }
+    });
+
+    /* ---------- 进度角标 ---------- */
+    function paint() {
+        getAll().then(function (rows) {
+            var p = 0, f = 0;
+            rows.forEach(function (r) {
+                if (r.status === 'pending' || r.status === 'sent') p++;
+                else if (r.status === 'fail') f++;
+            });
+            if (!p && !f) {
+                if (badge && badge.parentNode) { try { badge.parentNode.removeChild(badge); } catch (e) {} }
+                badge = null;
+                return;
+            }
+            if (!badge || !badge.parentNode) {
+                badge = document.createElement('div');
+                badge.id = '__mlUpQBadge';
+                badge.style.cssText = 'position:fixed;left:10px;bottom:150px;z-index:2147483646;'
+                    + 'padding:6px 10px;border-radius:9px;background:rgba(18,20,26,.93);color:#ffd24d;'
+                    + 'font:12px/1.4 system-ui,-apple-system,"Microsoft YaHei",sans-serif;'
+                    + 'border:1px solid rgba(255,210,77,.28);cursor:pointer;user-select:none;';
+                badge.title = '点击：失败项重试 / 长按：清空队列';
+                var longT = null, longFired = false;
+                badge.onclick = function () {
+                    if (longFired) { longFired = false; return; }
+                    retry();
+                };
+                var st = function () {
+                    longFired = false;
+                    longT = setTimeout(function () { longFired = true; reset(); }, 600);
+                };
+                var en = function () { if (longT) { clearTimeout(longT); longT = null; } };
+                badge.addEventListener('touchstart', st, { passive: true });
+                badge.addEventListener('touchend', en);
+                badge.addEventListener('touchcancel', en);
+                badge.addEventListener('mousedown', st);
+                badge.addEventListener('mouseup', en);
+                badge.addEventListener('mouseleave', en);
+                (document.body || document.documentElement).appendChild(badge);
+            }
+            badge.textContent = '上传队列 · 待传 ' + p + (f ? (' · 失败 ' + f) : '');
+        });
+    }
+
+    /* ---------- 队列执行 ---------- */
+    function run() {
+        if (running) return;
+        running = true;
+        keepAlive(true);
+        paint();
+        nextBatch();
+    }
+
+    function nextBatch() {
+        getAll().then(function (rows) {
+            if (!rows.length) { running = false; keepAlive(false); paint(); return; }
+
+            var pend = rows.filter(function (r) { return r.status === 'pending' || r.status === 'sent'; });
+            if (!pend.length) { running = false; keepAlive(false); paint(); return; }
+
+            var files = [], idOf = {}, seen = {};
+            pend.forEach(function (r) {
+                if (seen[r.fp]) { delRec(r.id); return; }
+                seen[r.fp] = 1;
+                try {
+                    var blob = r.blob;
+                    if (!blob) { delRec(r.id); return; }
+                    var f = new File([blob], r.name, { type: r.type || 'application/octet-stream' });
+                    idOf[files.length] = r.id;
+                    files.push(f);
+                } catch (e) { delRec(r.id); }
+                putRec({ id: r.id, fp: r.fp, name: r.name, size: r.size, type: r.type, blob: r.blob, status: 'sent', ts: r.ts });
+            });
+
+            var coll = window.__mlEmojiCollect;
+            if (!files.length || !coll || typeof coll.uploadFiles !== 'function') {
+                running = false; keepAlive(false); paint(); return;
+            }
+
+            var finished = false;
+            function fin() {
+                if (finished) return;
+                finished = true;
+                running = false;
+                keepAlive(false);
+                paint();
+                setTimeout(function () {
+                    getAll().then(function (rs) {
+                        var more = rs.some(function (r) { return r.status === 'pending'; });
+                        if (more) run();
+                    });
+                }, 800);
+            }
+
+            try {
+                coll.uploadFiles(files, function (idx, ok) {
+                    if (idx < 0) { fin(); return; }
+                    var id = idOf[idx];
+                    if (id == null) return;
+                    if (ok) delRec(id); else putRec({ id: id, fp: pend[idx].fp, name: pend[idx].name, size: pend[idx].size, type: pend[idx].type, blob: pend[idx].blob, status: 'fail', ts: pend[idx].ts });
+                    paint();
+                });
+            } catch (e) { fin(); return; }
+
+            /* 兜底：原函数若异常没回调 -1，最多等 60s + 每项 130s 后强制收尾 */
+            setTimeout(fin, 60000 + files.length * 130000);
+        });
+    }
+
+    /* ---------- 对外 API ---------- */
+    function add(files) {
+        var arr = Array.prototype.slice.call(files || []);
+        if (!arr.length) return Promise.resolve(0);
+        var recs = arr.map(function (f) {
+            return { fp: fpOf(f), name: f.name || 'file', size: f.size || 0, type: f.type || '', blob: f, status: 'pending', ts: Date.now() };
+        });
+        return addRecs(recs).then(function (n) {
+            paint();
+            setTimeout(run, 60);
+            return n;
+        });
+    }
+
+    function retry() {
+        return getAll().then(function (rows) {
+            var fails = rows.filter(function (r) { return r.status === 'fail'; });
+            if (!fails.length) { run(); return 0; }
+            var ps = fails.map(function (r) {
+                return putRec({ id: r.id, fp: r.fp, name: r.name, size: r.size, type: r.type, blob: r.blob, status: 'pending', ts: r.ts });
+            });
+            return Promise.all(ps).then(function () { run(); return fails.length; });
+        });
+    }
+
+    function reset() {
+        return clearAll().then(function () {
+            running = false;
+            keepAlive(false);
+            paint();
+            return 1;
+        });
+    }
+
+    window.__mlUpQ = {
+        add: add,
+        run: run,
+        retry: retry,
+        reset: reset,
+        list: getAll,
+        keepAlive: keepAlive,
+        state: function () { return { running: running, wakeLock: !!wl, audio: ac ? ac.state : '' }; }
+    };
+
+    /* 冷启动：上一轮中断的 sent 一律回退成 pending，然后自动续跑 */
+    getAll().then(function (rows) {
+        var fix = rows.filter(function (r) { return r.status === 'sent'; });
+        if (!fix.length) { paint(); return; }
+        var ps = fix.map(function (r) {
+            return putRec({ id: r.id, fp: r.fp, name: r.name, size: r.size, type: r.type, blob: r.blob, status: 'pending', ts: r.ts });
+        });
+        Promise.all(ps).then(function () {
+            paint();
+            setTimeout(function () { run(); }, 2500);
+        });
+    });
+})();
+
+;
 } catch (e) { try { console.warn('[ml] init error', e); } catch (x) {} }
 }
 if (!IS_ZG) {
@@ -5124,7 +5436,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.22';
+    var LOCAL_VER = '2.1.23';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
