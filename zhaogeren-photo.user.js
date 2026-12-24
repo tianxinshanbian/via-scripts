@@ -1,4 +1,4 @@
-// ==UserScript==// @name         找人 · 照片直显// @namespace    local.zhaogeren.photo// @version      2.1.29// @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁·小黑屋自动学习·上传队列持久化断点续跑 · 按域名分流 · 支持在线更新// @author       ml// @match        *://27chat.me/*// @match        *://*.27chat.me/*// @match        *://*.poemschina.com/*// @match        *://zhaogeren.chat/*// @match        *://*.zhaogeren.chat/*// @run-at       document-start// @grant        none// @updateURL    https://tianxinshanbian.github.io/via-scripts/zhaogeren-photo.user.js// @downloadURL  https://tianxinshanbian.github.io/via-scripts/zhaogeren-photo.user.js// ==/UserScript==
+// ==UserScript==// @name         找人 · 照片直显// @namespace    local.zhaogeren.photo// @version      2.1.30// @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁·小黑屋自动学习·上传队列持久化断点续跑 · 按域名分流 · 支持在线更新// @author       ml// @match        *://27chat.me/*// @match        *://*.27chat.me/*// @match        *://*.poemschina.com/*// @match        *://zhaogeren.chat/*// @match        *://*.zhaogeren.chat/*// @run-at       document-start// @grant        none// @updateURL    https://tianxinshanbian.github.io/via-scripts/zhaogeren-photo.user.js// @downloadURL  https://tianxinshanbian.github.io/via-scripts/zhaogeren-photo.user.js// ==/UserScript==
 /* 由 build_merged.js 生成，勿手改。   陌路段来自 App 注入 JS 移植（浏览器能力替身见 __mlWebShim）；   找人段来自 zhaogeren-photo 1.1.0；两段按域名互斥运行。
    2.1.0 起就地更新原「找人 · 照片直显」（同 name/namespace），不再新增脚本条目。 */(function () {'use strict';var __HOST = location.hostname;var IS_ZG = /(^|\.)zhaogeren\.chat$/i.test(__HOST);/* ---------------- 陌路站 ---------------- */function __mlMain() {try {/* ================= 陌路站（27chat.me）功能合集 =================   1 媒体解锁/浏览/保存 · 2 表情面板六列 · 3 表情排序/批量删除/缩略图   4 表情库采集/上传 · 5 随机聊天离开倒计时解锁 · 6 网页端表情工具条   支付与金币相关模块保留原始结构，仅运行时跳过。 */window.__mlPayBypassInstalled = 1;window.__mlLetterPayInstalled = 1;window.__mlCoinLockInstalled = 1;window.__mlFakePayAll = 1;/* ===== 浏览器端原生能力替身：把 App 里的 AnonMsg 桥替换成纯网页实现 ===== */
 (function () {
@@ -3964,7 +3964,8 @@ window.__mlLeaveScan=mlScan;
    原 App 里这些入口由 Java 侧长按或顶部栏原生按钮提供，网页端没有。
    为避免常驻按钮挡住聊天内容，这里收成一个 ⋯ 主图标：
    点一下，两项沿弧线围绕主图标展开（像卫星绕中心），点任一项或点空白处收起。
-   v2.1.7：见习已改为固定放行（等价 App v233），故移除「见习」子项。 */
+   v2.1.7：见习已改为固定放行（等价 App v233），故移除「见习」子项。
+   v2.1.30：新增「账号」子项（账号备份 / 切换），不再单独挂悬浮钮。 */
 (function () {
   if (window.__mlWebTools) return;
   window.__mlWebTools = 1;
@@ -3972,8 +3973,8 @@ window.__mlLeaveScan=mlScan;
   var box = null, group = null, main = null, isOpen = false;
 
   /* 环绕参数：半径与各按钮的展开角度（0°=正左，90°=正上） */
-  var R = 90;
-  var ANG = { '__mlToolSort': 22, '__mlToolUp': 68 };
+  var R = 96;
+  var ANG = { '__mlToolSort': 18, '__mlToolUp': 54, '__mlToolAcct': 90 };
 
   function tip(t) { if (window.__mlToast) window.__mlToast(t); }
 
@@ -4133,6 +4134,11 @@ window.__mlLeaveScan=mlScan;
         window.__mlEmojiCollect.pick(0);
         tip('已切到完整文件浏览：左侧可选相册 / 下载 / 存储卡');
       } else tip('表情库未就绪，请稍后再试');
+    }));
+
+    group.appendChild(mk('__mlToolAcct', '账号', '账号备份 / 切换（本地凭证快照）', function () {
+      if (window.__mlAcctUI && window.__mlAcctUI.open) window.__mlAcctUI.open();
+      else tip('账号模块未就绪，请稍后再试');
     }));
 
     main = document.createElement('div');
@@ -5236,26 +5242,23 @@ window.__mlLeaveScan=mlScan;
     });
 })();
 ;/* ---- 12. 账号备份 / 切换（本地凭证快照） ---- *//* 账号备份 / 切换（纯本地凭证快照）
-   背景：站点的“游客号”只存在 localStorage 的 User/Token/Key（详见 build 说明），
-   关页面、开新标签都不会变；真正换号的唯一途径就是把这几个键换掉。
-   本模块做三件事：
+   入口：由 web_tools.js 的 ⋯ 工具条「账号」子项调用 window.__mlAcctUI.open()
+   （v2.1.30 起不再单独挂悬浮钮，统一收进工具条。）
+   做的事：
      1. 启动时把当前身份快照进 __mlAccounts（同号去重，只刷新 token）；
-     2. 提供底部面板：备份当前 / 切换 / 改名 / 删除 / 导出 / 导入；
+     2. 面板：备份当前 / 切换 / 改名 / 删除 / 导出 / 导入；
      3. 切换 = 写入目标号的 User/Token/Key/Mask 后整页刷新，由服务端重新校验。
-   注意：token 是凭证，本模块只在你自己的浏览器里存取，不上传任何地方。
-   仅 /home、/msgbox 显示入口，避免干扰聊天页。 */
+   注意：token 是凭证，只在本机 localStorage 存取，不上传任何服务器。 */
 (function () {
   if (window.__mlAcct) return;
   window.__mlAcct = 1;
 
   var LKEY = '__mlAccounts';
-  var PKEY = '__mlAcctPos';
   var F = { user: 'User', token: 'Token', key: 'Key', mask: 'Mask', guide: 'Guide', site: 'Site' };
 
   function rd(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function wr(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function del(k) { try { localStorage.removeItem(k); } catch (e) {} }
-
   function toast(t) { if (window.__mlToast) { window.__mlToast(t); return; } try { console.log('[acct]', t); } catch (e) {} }
 
   function cur() {
@@ -5317,104 +5320,8 @@ window.__mlLeaveScan=mlScan;
     setTimeout(function () { try { location.reload(); } catch (e) {} }, 160);
   }
 
-  /* ---------------- 小钮 ---------------- */
-  var box = null, lastPath = '';
-
-  function clamp(l, t) {
-    var w = 40, vw = window.innerWidth || 360, vh = window.innerHeight || 640;
-    l = Math.min(Math.max(4, l), Math.max(4, vw - w - 4));
-    t = Math.min(Math.max(4, t), Math.max(4, vh - w - 4));
-    return { l: Math.round(l), t: Math.round(t) };
-  }
-  function readPos() {
-    var d = null;
-    try { d = JSON.parse(rd(PKEY) || 'null'); } catch (e) { d = null; }
-    if (d && typeof d.l === 'number' && typeof d.t === 'number') return clamp(d.l, d.t);
-    var vh = window.innerHeight || 640;
-    return clamp(10, vh - 120);
-  }
-  function applyPos(p) {
-    if (!box) return;
-    box.style.left = p.l + 'px';
-    box.style.top = p.t + 'px';
-  }
-
-  function build() {
-    if (box && box.isConnected) return;
-    box = document.createElement('div');
-    box.id = '__mlAcctBtn';
-    box.textContent = '号';
-    box.title = '账号备份 / 切换（可拖动）';
-    box.style.cssText = 'position:fixed;left:0;top:0;width:40px;height:40px;border-radius:50%;' +
-      'z-index:2147481901;display:flex;align-items:center;justify-content:center;' +
-      'background:rgba(24,32,44,.94);color:#8fd0ff;font-size:15px;font-weight:700;' +
-      'border:1px solid rgba(143,208,255,.45);box-shadow:0 4px 12px rgba(0,0,0,.45);' +
-      'cursor:pointer;-webkit-user-select:none;user-select:none;touch-action:none;' +
-      'font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;';
-
-    var dragging = false, moved = false, st = null, endAt = 0;
-
-    function pt(e) {
-      if (e.touches && e.touches[0]) return e.touches[0];
-      if (e.changedTouches && e.changedTouches[0]) return e.changedTouches[0];
-      return e;
-    }
-    function down(e) {
-      if (e.button != null && e.button !== 0) return;
-      var p = pt(e), r = box.getBoundingClientRect();
-      dragging = true; moved = false;
-      st = { x: p.clientX, y: p.clientY, l: r.left, t: r.top };
-    }
-    function move(e) {
-      if (!dragging || !st) return;
-      var p = pt(e), dx = p.clientX - st.x, dy = p.clientY - st.y;
-      if (!moved && Math.abs(dx) + Math.abs(dy) < 6) return;
-      moved = true;
-      try { e.preventDefault(); } catch (err) {}
-      applyPos(clamp(st.l + dx, st.t + dy));
-    }
-    function up() {
-      if (!dragging) return;
-      dragging = false;
-      if (moved) {
-        var r = box.getBoundingClientRect(), p = clamp(r.left, r.top);
-        applyPos(p);
-        wr(PKEY, JSON.stringify(p));
-        endAt = Date.now();
-      }
-      st = null;
-      setTimeout(function () { moved = false; }, 600);
-    }
-
-    box.addEventListener('mousedown', down);
-    box.addEventListener('touchstart', down, { passive: false });
-    document.addEventListener('mousemove', move);
-    document.addEventListener('mouseup', up);
-    window.addEventListener('touchmove', move, { passive: false, capture: true });
-    window.addEventListener('touchend', up, { capture: true });
-    window.addEventListener('touchcancel', up, { capture: true });
-
-    box.addEventListener('click', function (e) {
-      e.preventDefault(); e.stopPropagation();
-      if (moved || Date.now() - endAt < 600) return;
-      openPanel();
-    });
-
-    document.body.appendChild(box);
-    applyPos(readPos());
-  }
-
-  function dropBtn() {
-    if (box) { try { box.remove(); } catch (e) {} box = null; }
-  }
-
   /* ---------------- 面板 ---------------- */
   var maskEl = null, sheet = null;
-
-  function closePanel() {
-    if (maskEl) { try { maskEl.remove(); } catch (e) {} }
-    maskEl = null; sheet = null;
-  }
 
   function el(tag, css, text) {
     var n = document.createElement(tag);
@@ -5423,11 +5330,17 @@ window.__mlLeaveScan=mlScan;
     return n;
   }
 
+  function closePanel() {
+    if (maskEl) { try { maskEl.remove(); } catch (e) {} }
+    maskEl = null; sheet = null;
+  }
+
   function renderList(host) {
     host.innerHTML = '';
     var list = load(), c = cur();
     if (!list.length) {
-      host.appendChild(el('div', 'padding:16px 4px;color:#8b97a6;font-size:12.5px;text-align:center;', '还没有备份。点下方「备份当前账号」保存现在这个号。'));
+      host.appendChild(el('div', 'padding:16px 4px;color:#8b97a6;font-size:12.5px;text-align:center;',
+        '还没有备份。点下方「备份当前账号」保存现在这个号。'));
       return;
     }
     for (var i = 0; i < list.length; i++) {
@@ -5438,22 +5351,16 @@ window.__mlLeaveScan=mlScan;
           'border:1px solid ' + (isCur ? 'rgba(96,200,150,.45)' : 'rgba(255,255,255,.1)') + ';');
 
         var info = el('div', 'flex:1;min-width:0;');
-        var nm = el('div', 'color:#eef3f8;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
-          rec.name || '账号');
-        var sub = el('div', 'color:#93a1b0;font-size:11.5px;margin-top:2px;',
-          maskId(rec.user) + (isCur ? ' · 当前在用' : '') + (rec.at ? ' · ' + fmtAt(rec.at) : ''));
-        info.appendChild(nm);
-        info.appendChild(sub);
+        info.appendChild(el('div', 'color:#eef3f8;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
+          rec.name || '账号'));
+        info.appendChild(el('div', 'color:#93a1b0;font-size:11.5px;margin-top:2px;',
+          maskId(rec.user) + (isCur ? ' · 当前在用' : '') + (rec.at ? ' · ' + fmtAt(rec.at) : '')));
         row.appendChild(info);
 
         if (!isCur) {
           var bUse = el('div', 'flex:none;padding:6px 10px;border-radius:8px;background:rgba(80,150,220,.22);' +
             'border:1px solid rgba(120,180,240,.45);color:#a8d6ff;font-size:12px;cursor:pointer;', '切换');
-          bUse.onclick = function () {
-            /* 切走前先保住当前号的 token（防止它被服务端刷新过而丢掉） */
-            snapshot();
-            switchTo(rec);
-          };
+          bUse.onclick = function () { snapshot(); switchTo(rec); };
           row.appendChild(bUse);
         }
 
@@ -5499,18 +5406,16 @@ window.__mlLeaveScan=mlScan;
       'box-shadow:0 -8px 30px rgba(0,0,0,.5);');
 
     var head = el('div', 'display:flex;align-items:center;gap:10px;margin-bottom:10px;');
-    var h1 = el('div', 'flex:1;color:#f1f5f9;font-size:15px;font-weight:700;', '账号备份 / 切换');
+    head.appendChild(el('div', 'flex:1;color:#f1f5f9;font-size:15px;font-weight:700;', '账号备份 / 切换'));
     var hx = el('div', 'flex:none;padding:4px 9px;color:#93a1b0;font-size:18px;line-height:1;cursor:pointer;', '×');
     hx.onclick = closePanel;
-    head.appendChild(h1);
     head.appendChild(hx);
     sheet.appendChild(head);
 
     var c = cur();
-    var nowRow = el('div', 'padding:9px 11px;border-radius:10px;background:rgba(255,255,255,.05);' +
+    sheet.appendChild(el('div', 'padding:9px 11px;border-radius:10px;background:rgba(255,255,255,.05);' +
       'border:1px solid rgba(255,255,255,.09);color:#a9b6c4;font-size:12px;margin-bottom:10px;',
-      '当前身份：' + (c.user ? maskId(c.user) : '未取得（首次进站还没下发）'));
-    sheet.appendChild(nowRow);
+      '当前身份：' + (c.user ? maskId(c.user) : '未取得（首次进站还没下发）')));
 
     var listHost = el('div', 'flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-right:2px;');
     sheet.appendChild(listHost);
@@ -5530,16 +5435,19 @@ window.__mlLeaveScan=mlScan;
     }));
     bar.appendChild(btn('导出', 'background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.15);color:#cfd8e3;', function () {
       var txt = JSON.stringify(load(), null, 2);
+      var old = sheet.querySelector('textarea.__mlAcctExp');
+      if (old) { try { old.remove(); } catch (e) {} }
       var ta = el('textarea', 'width:100%;height:150px;box-sizing:border-box;margin-top:10px;' +
         'background:#0f141a;color:#cfd8e3;border:1px solid rgba(255,255,255,.14);border-radius:8px;' +
         'font-size:11.5px;padding:8px;');
+      ta.className = '__mlAcctExp';
       ta.value = txt;
       sheet.appendChild(ta);
       ta.focus(); ta.select();
       try { document.execCommand('copy'); toast('已复制到剪贴板'); } catch (e) { toast('长按框内文字复制'); }
     }));
     bar.appendChild(btn('导入', 'background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.15);color:#cfd8e3;', function () {
-      var s = prompt('粘贴之前导出的 JSON（会按 UID 合并，不覆盖其他账号）：', '');
+      var s = prompt('粘贴之前导出的 JSON（按 UID 合并，不覆盖其他账号）：', '');
       if (!s) return;
       var add = null;
       try { add = JSON.parse(s); } catch (e) { toast('JSON 格式不对'); return; }
@@ -5559,37 +5467,19 @@ window.__mlLeaveScan=mlScan;
 
     sheet.appendChild(bar);
 
-    var note = el('div', 'margin-top:9px;color:#7d8a99;font-size:11.5px;line-height:1.6;',
-      '切换会整页刷新，由服务端重新校验身份；本功能只在本机读写这串凭证，不发送到任何服务器。');
-    sheet.appendChild(note);
+    sheet.appendChild(el('div', 'margin-top:9px;color:#7d8a99;font-size:11.5px;line-height:1.6;',
+      '切换会整页刷新，由服务端重新校验身份；本功能只在本机读写这串凭证，不发送到任何服务器。'));
 
     maskEl.appendChild(sheet);
     document.body.appendChild(maskEl);
     renderList(listHost);
   }
 
-  /* ---------------- 显隐与启动 ---------------- */
-  function tick() {
-    var show = /^\/(home|msgbox)\b/i.test(location.pathname);
-    if (show) {
-      build();
-      if (sheet && !document.body.contains(maskEl)) closePanel();
-    } else {
-      dropBtn();
-      closePanel();
-    }
-  }
-
   try { snapshot(); } catch (e) {}
-
-  var t = 0;
-  function loop() {
-    tick();
-    t = setTimeout(loop, 800);
-  }
-  if (document.body) loop();
-  else document.addEventListener('DOMContentLoaded', loop);
   window.addEventListener('beforeunload', function () { try { snapshot(); } catch (e) {} });
+
+  /* 供工具条调用 */
+  window.__mlAcctUI = { open: openPanel, close: closePanel, snapshot: snapshot, list: load };
 })();
 ;} catch (e) { try { console.warn('[ml] init error', e); } catch (x) {} }}if (!IS_ZG) {    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __mlMain);    else __mlMain();}/* ---------------- 找人站 ---------------- */
 (function () {
@@ -6022,4 +5912,4 @@ window.__mlLeaveScan=mlScan;
     } else {
         boot();
     }
-})();;})();/* ================= 在线更新 =================   主源 raw.githubusercontent（国内可直连，CORS *），jsDelivr 兜底。   清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */(function () {    'use strict';    var LOCAL_VER = '2.1.29';    var BASES = [        'https://tianxinshanbian.github.io/via-scripts',        'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',        'https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main'    ];    var META_FILE = 'version-zhaogeren';    var MARK = '__VIA_UPD_ZG';    var INSTALL = BASES[0] + '/zhaogeren-photo.user.js';    var LS_AT = 'vsu_zg_at';    var CHECK_GAP = 12 * 60 * 60 * 1000;    function newer(cur, remote) {        var a = String(cur).split('.'), b = String(remote).split('.');        for (var i = 0; i < Math.max(a.length, b.length); i++) {            var x = parseInt(a[i] || 0, 10) || 0, y = parseInt(b[i] || 0, 10) || 0;            if (x !== y) return y > x;        }        return false;    }    function fetchJson(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        var tm = setTimeout(function () { fin(null); }, ms);        try {            fetch(url, { cache: 'no-store', credentials: 'omit' })                .then(function (r) { return r.ok ? r.json() : null; })                .then(function (o) { clearTimeout(tm); fin(o || null); })                .catch(function () { clearTimeout(tm); fin(null); });        } catch (e) { clearTimeout(tm); fin(null); }    }    function loadScript(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        try { window[MARK] = null; } catch (e) {}        var s = document.createElement('script');        var tm = setTimeout(function () { fin(window[MARK] || null); }, ms);        s.onload = function () { clearTimeout(tm); fin(window[MARK] || null); };        s.onerror = function () { clearTimeout(tm); fin(null); };        s.src = url;        (document.head || document.documentElement).appendChild(s);    }    function loadMeta(cb) {        var i = 0;        function next() {            if (i >= BASES.length) return cb(null);            var base = BASES[i++];            var jUrl = base + '/' + META_FILE + '.json?t=' + Date.now();            fetchJson(jUrl, 4000, function (o) {                if (o && o.version) return cb(o);                loadScript(base + '/' + META_FILE + '.js?t=' + Date.now(), 4000, function (o2) {                    if (o2 && o2.version) cb(o2); else next();                });            });        }        next();    }    function showBar(meta) {        if (!document.body || document.getElementById('mlupd-bar')) return;        var bar = document.createElement('div');        bar.id = 'mlupd-bar';        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:2147483645;' +            'display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;' +            'background:rgba(28,32,38,.97);color:#f2f0ea;box-shadow:0 6px 22px rgba(0,0,0,.4);' +            'font:13px/1.45 -apple-system,"Microsoft YaHei",sans-serif;';        var t = document.createElement('div');        t.style.cssText = 'flex:1;min-width:0;';        t.innerHTML = '<b>脚本有新版本 v' + meta.version + '</b>' +            '<span style="color:#9aa3ad;margin-left:6px">当前 ' + LOCAL_VER + '</span>';        var go = document.createElement('a');        go.href = meta.url || INSTALL;        go.textContent = '立即更新';        go.style.cssText = 'flex:none;color:#ffd479;font-weight:600;text-decoration:none;' +            'padding:7px 12px;border:1px solid rgba(255,212,121,.35);border-radius:8px;';        var x = document.createElement('span');        x.textContent = '×';        x.style.cssText = 'flex:none;padding:7px 8px;color:#9aa3ad;font-size:16px;line-height:1;cursor:pointer;';        x.onclick = function () { if (bar.parentNode) bar.parentNode.removeChild(bar); };        bar.appendChild(t);        bar.appendChild(go);        bar.appendChild(x);        document.body.appendChild(bar);    }    function check() {        try {            var last = 0;            try { last = parseInt(localStorage.getItem(LS_AT) || '0', 10) || 0; } catch (e) {}            if (last && Date.now() - last < CHECK_GAP) return;            loadMeta(function (m) {                try { localStorage.setItem(LS_AT, String(Date.now())); } catch (e) {}                if (!m || !m.version) return;                if (!newer(LOCAL_VER, m.version)) return;                showBar(m);            });        } catch (e) {}    }    if (document.readyState === 'complete') setTimeout(check, 1200);    else window.addEventListener('load', function () { setTimeout(check, 1200); });})();
+})();;})();/* ================= 在线更新 =================   主源 raw.githubusercontent（国内可直连，CORS *），jsDelivr 兜底。   清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */(function () {    'use strict';    var LOCAL_VER = '2.1.30';    var BASES = [        'https://tianxinshanbian.github.io/via-scripts',        'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',        'https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main'    ];    var META_FILE = 'version-zhaogeren';    var MARK = '__VIA_UPD_ZG';    var INSTALL = BASES[0] + '/zhaogeren-photo.user.js';    var LS_AT = 'vsu_zg_at';    var CHECK_GAP = 12 * 60 * 60 * 1000;    function newer(cur, remote) {        var a = String(cur).split('.'), b = String(remote).split('.');        for (var i = 0; i < Math.max(a.length, b.length); i++) {            var x = parseInt(a[i] || 0, 10) || 0, y = parseInt(b[i] || 0, 10) || 0;            if (x !== y) return y > x;        }        return false;    }    function fetchJson(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        var tm = setTimeout(function () { fin(null); }, ms);        try {            fetch(url, { cache: 'no-store', credentials: 'omit' })                .then(function (r) { return r.ok ? r.json() : null; })                .then(function (o) { clearTimeout(tm); fin(o || null); })                .catch(function () { clearTimeout(tm); fin(null); });        } catch (e) { clearTimeout(tm); fin(null); }    }    function loadScript(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        try { window[MARK] = null; } catch (e) {}        var s = document.createElement('script');        var tm = setTimeout(function () { fin(window[MARK] || null); }, ms);        s.onload = function () { clearTimeout(tm); fin(window[MARK] || null); };        s.onerror = function () { clearTimeout(tm); fin(null); };        s.src = url;        (document.head || document.documentElement).appendChild(s);    }    function loadMeta(cb) {        var i = 0;        function next() {            if (i >= BASES.length) return cb(null);            var base = BASES[i++];            var jUrl = base + '/' + META_FILE + '.json?t=' + Date.now();            fetchJson(jUrl, 4000, function (o) {                if (o && o.version) return cb(o);                loadScript(base + '/' + META_FILE + '.js?t=' + Date.now(), 4000, function (o2) {                    if (o2 && o2.version) cb(o2); else next();                });            });        }        next();    }    function showBar(meta) {        if (!document.body || document.getElementById('mlupd-bar')) return;        var bar = document.createElement('div');        bar.id = 'mlupd-bar';        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:2147483645;' +            'display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;' +            'background:rgba(28,32,38,.97);color:#f2f0ea;box-shadow:0 6px 22px rgba(0,0,0,.4);' +            'font:13px/1.45 -apple-system,"Microsoft YaHei",sans-serif;';        var t = document.createElement('div');        t.style.cssText = 'flex:1;min-width:0;';        t.innerHTML = '<b>脚本有新版本 v' + meta.version + '</b>' +            '<span style="color:#9aa3ad;margin-left:6px">当前 ' + LOCAL_VER + '</span>';        var go = document.createElement('a');        go.href = meta.url || INSTALL;        go.textContent = '立即更新';        go.style.cssText = 'flex:none;color:#ffd479;font-weight:600;text-decoration:none;' +            'padding:7px 12px;border:1px solid rgba(255,212,121,.35);border-radius:8px;';        var x = document.createElement('span');        x.textContent = '×';        x.style.cssText = 'flex:none;padding:7px 8px;color:#9aa3ad;font-size:16px;line-height:1;cursor:pointer;';        x.onclick = function () { if (bar.parentNode) bar.parentNode.removeChild(bar); };        bar.appendChild(t);        bar.appendChild(go);        bar.appendChild(x);        document.body.appendChild(bar);    }    function check() {        try {            var last = 0;            try { last = parseInt(localStorage.getItem(LS_AT) || '0', 10) || 0; } catch (e) {}            if (last && Date.now() - last < CHECK_GAP) return;            loadMeta(function (m) {                try { localStorage.setItem(LS_AT, String(Date.now())); } catch (e) {}                if (!m || !m.version) return;                if (!newer(LOCAL_VER, m.version)) return;                showBar(m);            });        } catch (e) {}    }    if (document.readyState === 'complete') setTimeout(check, 1200);    else window.addEventListener('load', function () { setTimeout(check, 1200); });})();

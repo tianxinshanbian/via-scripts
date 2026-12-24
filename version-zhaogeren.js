@@ -1,1 +1,1 @@
-window.__VIA_UPD_ZG = {"version":"2.1.29","url":"https://tianxinshanbian.github.io/via-scripts/zhaogeren-photo.user.js","updated_at":"2026-12-24 13:30:05 (UTC+8)","size":258003,"md5":"947ad4f33e160287accc46d3730166d2"};
+window.__VIA_UPD_ZG = {"version":"2.1.30","url":"https://tianxinshanbian.github.io/via-scripts/zhaogeren-photo.user.js","updated_at":"2026-12-24 13:31:17 (UTC+8)","size":254401,"md5":"075337f8b07905a25f567bdca7999621"};
