@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.23
+// @version      2.1.24
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁·小黑屋自动学习·上传队列持久化断点续跑 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -4086,12 +4086,77 @@ window.__mlLeaveScan=mlScan;
     main.style.background = isOpen ? 'rgba(58,45,18,.97)' : 'rgba(38,33,22,.96)';
   }
 
+  /* 位置记忆：拖动后存 localStorage，下次回来仍在原处 */
+  var POS_KEY = '__mlToolPos';
+  function clampPos(l, t) {
+    var w = 44, vw = window.innerWidth || 360, vh = window.innerHeight || 640;
+    l = Math.min(Math.max(4, l), Math.max(4, vw - w - 4));
+    t = Math.min(Math.max(4, t), Math.max(4, vh - w - 4));
+    return { l: Math.round(l), t: Math.round(t) };
+  }
+  function applyPos(p) {
+    if (!box) return;
+    box.style.left = p.l + 'px';
+    box.style.top = p.t + 'px';
+    box.style.right = 'auto';
+    box.style.bottom = 'auto';
+  }
+  function readPos() {
+    var d = null;
+    try { d = JSON.parse(localStorage.getItem(POS_KEY) || 'null'); } catch (e) { d = null; }
+    if (d && typeof d.l === 'number' && typeof d.t === 'number') return clampPos(d.l, d.t);
+    var vw = window.innerWidth || 360, vh = window.innerHeight || 640;
+    return clampPos(vw - 54, vh - 244);
+  }
+  function savePos(p) {
+    try { localStorage.setItem(POS_KEY, JSON.stringify(p)); } catch (e) {}
+  }
+
+  /* 拖动：主按钮上按住移动；位移超过 6px 视为拖动，吞掉随后的点击 */
+  var dragging = false, dragMoved = false, dragStart = null;
+  function dPoint(e) {
+    if (e.touches && e.touches[0]) return e.touches[0];
+    if (e.changedTouches && e.changedTouches[0]) return e.changedTouches[0];
+    return e;
+  }
+  function onDown(e) {
+    if (e.button != null && e.button !== 0) return;
+    var p = dPoint(e);
+    var r = box.getBoundingClientRect();
+    dragging = true; dragMoved = false;
+    dragStart = { x: p.clientX, y: p.clientY, l: r.left, t: r.top };
+    if (isOpen) apply(false);
+    box.style.transition = 'none';
+  }
+  function onMove(e) {
+    if (!dragging || !dragStart) return;
+    var p = dPoint(e);
+    var dx = p.clientX - dragStart.x, dy = p.clientY - dragStart.y;
+    if (!dragMoved && Math.abs(dx) + Math.abs(dy) < 6) return;
+    dragMoved = true;
+    if (e.cancelable) e.preventDefault();
+    applyPos(clampPos(dragStart.l + dx, dragStart.t + dy));
+  }
+  function onUp() {
+    if (!dragging) return;
+    dragging = false;
+    box.style.transition = '';
+    if (dragMoved) {
+      var r = box.getBoundingClientRect();
+      var p = clampPos(r.left, r.top);
+      applyPos(p); savePos(p);
+      tip('工具条位置已保存');
+    }
+    dragStart = null;
+    setTimeout(function () { dragMoved = false; }, 60);
+  }
+
   function build() {
     if (box && box.isConnected) return;
     box = document.createElement('div');
     box.id = '__mlWebTools';
-    box.style.cssText = 'position:fixed;right:10px;bottom:200px;width:44px;height:44px;' +
-      'z-index:2147481900;';
+    box.style.cssText = 'position:fixed;left:0;top:0;width:44px;height:44px;' +
+      'z-index:2147481900;transition:left .18s ease,top .18s ease;';
 
     group = document.createElement('div');
     group.id = '__mlToolGroup';
@@ -4115,17 +4180,32 @@ window.__mlLeaveScan=mlScan;
     main = document.createElement('div');
     main.id = '__mlToolMain';
     main.textContent = '⋯';
-    main.title = '更多工具：表情排序 / 上传表情';
+    main.title = '更多工具（可长按拖动）：排序 / 上传表情';
     main.style.cssText = 'position:absolute;left:0;top:0;width:44px;height:44px;border-radius:50%;' +
       'display:flex;align-items:center;justify-content:center;background:rgba(38,33,22,.96);' +
       'color:#ffd24d;font-size:20px;font-weight:700;line-height:1;' +
       'border:1px solid rgba(255,210,77,.42);box-shadow:0 4px 14px rgba(0,0,0,.5);' +
-      'cursor:pointer;-webkit-user-select:none;user-select:none;' +
+      'cursor:grab;-webkit-user-select:none;user-select:none;touch-action:none;' +
       'transition:background .15s ease,transform .15s ease;';
     main.onclick = function (e) {
       e.preventDefault(); e.stopPropagation();
+      if (dragMoved) return;   /* 刚才是拖动，不算点击 */
       apply(!isOpen);
     };
+
+    /* 拖动（鼠标 + 触摸） */
+    main.addEventListener('mousedown', onDown);
+    main.addEventListener('touchstart', onDown, { passive: true });
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+    document.addEventListener('touchmove', onMove, { passive: false });
+    document.addEventListener('touchend', onUp);
+    document.addEventListener('touchcancel', onUp);
+    window.addEventListener('resize', function () {
+      if (!box) return;
+      var r = box.getBoundingClientRect();
+      applyPos(clampPos(r.left, r.top));
+    });
 
     /* 点某项后收起（capture 阶段统一处理，子按钮自身的 onclick 仍会先执行） */
     group.addEventListener('click', function () {
@@ -4135,6 +4215,7 @@ window.__mlLeaveScan=mlScan;
     box.appendChild(group);
     box.appendChild(main);
     document.body.appendChild(box);
+    applyPos(readPos());
     apply(false);
   }
 
@@ -4146,10 +4227,9 @@ window.__mlLeaveScan=mlScan;
   }, true);
 
   function tick() {
-    /* v223 用户要求：工具条不再只在聊天页出现，登录后全站常驻；
-       仅登录/注册/欢迎这类未进入主界面的页面隐藏，避免挡住表单 */
-    var hide = /^\/(welcome|user\/login|user\/register|user\/verify|user\/init)\b/i.test(location.pathname);
-    if (!hide) build();
+    /* v2.1.24 用户要求：只在会话列表页显示，进聊天页隐藏；位置可拖动并记忆 */
+    var show = /^\/(home|msgbox)\b/i.test(location.pathname);
+    if (show) build();
     else if (box) { try { box.remove(); } catch (e) {} box = null; group = null; main = null; isOpen = false; }
   }
 
@@ -4157,7 +4237,7 @@ window.__mlLeaveScan=mlScan;
   setInterval(function () {
     if (location.pathname !== last) { last = location.pathname; }
     tick();
-  }, 1200);
+  }, 500);
   tick();
 })();
 
@@ -5436,7 +5516,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.23';
+    var LOCAL_VER = '2.1.24';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
