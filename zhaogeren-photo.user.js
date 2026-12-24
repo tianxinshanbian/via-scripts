@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.21
+// @version      2.1.22
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -4582,6 +4582,100 @@ window.__mlLeaveScan=mlScan;
 })();
 
 ;
+/* ---- 10. 小黑屋自动学习（/darkroom 每分钟点「我已学习」） ---- */
+/* ================= 10. 小黑屋自动学习（/darkroom） =================
+   原理：/darkroom 页面只有一个「我已学习」按钮，每点一次会重新请求
+   GET /User/DarkRoom，成功后按钮进入 60 秒冷却（Angular setTimeout
+   show=true,60000）。服务端按 duration 倒计时，离线不计时。
+   本模块只在 /darkroom 路由下工作：轮询找可点的「我已学习」→ click，
+   冷却期内自然找不到可点按钮，故不会刷接口。
+   state<=0 时页面会自身整站刷新回 /home，本模块随之静默退出。 */
+(function () {
+    if (window.__mlDarkroomAuto) return;
+    window.__mlDarkroomAuto = 1;
+
+    var MIN_GAP = 5000;      /* 两次点击最小间隔，防误触连发 */
+    var POLL = 2500;         /* DOM 轮询间隔 */
+    var hits = 0, last = 0, badgeEl = null, obs = null;
+
+    function isDark() {
+        try { return /^\/darkroom/i.test(location.pathname); } catch (e) { return false; }
+    }
+
+    function norm(s) { return String(s || '').replace(/\s+/g, ''); }
+
+    function pickBtn() {
+        var nodes = document.querySelectorAll('ion-button,button,a');
+        for (var i = 0; i < nodes.length; i++) {
+            var el = nodes[i];
+            var t = norm(el.textContent);
+            if (t.indexOf('我已学习') < 0) continue;
+            if (t.length > 12) continue;
+            if (el.disabled) continue;
+            if (el.hasAttribute('disabled')) continue;
+            if (el.getAttribute('aria-disabled') === 'true') continue;
+            if (/button-disabled/.test(String(el.className || ''))) continue;
+            return el;
+        }
+        return null;
+    }
+
+    function restText() {
+        var n = document.querySelector('.time');
+        var s = n ? norm(n.textContent) : '';
+        return s || '--';
+    }
+
+    function badge() {
+        try {
+            if (!badgeEl || !badgeEl.parentNode) {
+                badgeEl = document.createElement('div');
+                badgeEl.id = 'ml-dark-badge';
+                badgeEl.style.cssText = 'position:fixed;right:10px;bottom:14px;z-index:2147483646;' +
+                    'padding:6px 10px;border-radius:9px;background:rgba(18,20,26,.92);color:#9ad0a8;' +
+                    'font:12px/1.4 -apple-system,"Microsoft YaHei",sans-serif;border:1px solid rgba(120,200,150,.28);';
+                (document.body || document.documentElement).appendChild(badgeEl);
+            }
+            badgeEl.textContent = '小黑屋自动学习 · 已点 ' + hits + ' 次 · 剩余 ' + restText();
+        } catch (e) {}
+    }
+
+    function tick() {
+        if (!isDark()) {
+            if (badgeEl && badgeEl.parentNode) { try { badgeEl.parentNode.removeChild(badgeEl); } catch (e) {} }
+            badgeEl = null;
+            return;
+        }
+        var now = Date.now();
+        if (now - last < MIN_GAP) return;
+        var b = pickBtn();
+        if (!b) return;
+        last = now;
+        hits++;
+        try { b.click(); } catch (e) {}
+        badge();
+    }
+
+    function boot() {
+        if (!isDark()) return;
+        try {
+            obs = new MutationObserver(function () { tick(); });
+            obs.observe(document.documentElement, { childList: true, subtree: true });
+        } catch (e) {}
+        var t = setInterval(function () {
+            if (!isDark()) { clearInterval(t); try { obs && obs.disconnect(); } catch (e) {} return; }
+            tick();
+        }, POLL);
+        setTimeout(tick, 1200);
+        badge();
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
+})();
+;
+
+;
 } catch (e) { try { console.warn('[ml] init error', e); } catch (x) {} }
 }
 if (!IS_ZG) {
@@ -5030,7 +5124,7 @@ if (!IS_ZG) {
    清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */
 (function () {
     'use strict';
-    var LOCAL_VER = '2.1.21';
+    var LOCAL_VER = '2.1.22';
     var BASES = [
         'https://tianxinshanbian.github.io/via-scripts',
         'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',
