@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.42
+// @version      2.1.43
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·本地VIP显示·离开倒计时解锁·小黑屋自动学习·上传队列持久化断点续跑 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -16,7 +16,7 @@
 // @downloadURL  https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main/zhaogeren-photo.user.js
 // ==/UserScript==
 /* 由 build_merged.js 生成，勿手改。   陌路段来自 App 注入 JS 移植（浏览器能力替身见 __mlWebShim）；   找人段来自 zhaogeren-photo 1.1.0；两段按域名互斥运行。
-   2.1.0 起就地更新原「找人 · 照片直显」（同 name/namespace），不再新增脚本条目。 */(function () {'use strict';try{window.__mlVer='2.1.42';}catch(e){}var __HOST = location.hostname;var IS_ZG = /(^|\.)zhaogeren\.chat$/i.test(__HOST);/* ---------------- 陌路站 ---------------- */function __mlMain() {try {/* ================= 陌路站（27chat.me）功能合集 =================   1 媒体解锁/浏览/保存 · 2 表情面板六列 · 3 表情排序/批量删除/缩略图   4 表情库采集/上传 · 5 随机聊天离开倒计时解锁 · 6 网页端表情工具条   支付与金币相关模块保留原始结构，仅运行时跳过。 */window.__mlPayBypassInstalled = 1;window.__mlLetterPayInstalled = 1;window.__mlCoinLockInstalled = 1;window.__mlFakePayAll = 1;/* ===== 浏览器端原生能力替身：把 App 里的 AnonMsg 桥替换成纯网页实现 ===== */
+   2.1.0 起就地更新原「找人 · 照片直显」（同 name/namespace），不再新增脚本条目。 */(function () {'use strict';try{window.__mlVer='2.1.43';}catch(e){}var __HOST = location.hostname;var IS_ZG = /(^|\.)zhaogeren\.chat$/i.test(__HOST);/* ---------------- 陌路站 ---------------- */function __mlMain() {try {/* ================= 陌路站（27chat.me）功能合集 =================   1 媒体解锁/浏览/保存 · 2 表情面板六列 · 3 表情排序/批量删除/缩略图   4 表情库采集/上传 · 5 随机聊天离开倒计时解锁 · 6 网页端表情工具条   支付与金币相关模块保留原始结构，仅运行时跳过。 */window.__mlPayBypassInstalled = 1;window.__mlLetterPayInstalled = 1;window.__mlCoinLockInstalled = 1;window.__mlFakePayAll = 1;/* ===== 浏览器端原生能力替身：把 App 里的 AnonMsg 桥替换成纯网页实现 ===== */
 (function () {
   if (window.__mlWebShim) return;
   window.__mlWebShim = 1;
@@ -5959,7 +5959,12 @@ window.__mlLeaveScan=mlScan;
       target = parent + '/' + check.uploadName;
     }
     var encoded = encodeURI(target);
-    var mp = buildMultipart(remotePath.replace(/^.*\//, ''), Uint8);
+    /* multipart 的 filename 仅作表单字段名，真实落盘名由 Trim-Path(encodeURI) 决定；
+       非 ASCII 文件名会让 Via 的字符串 body 通道失效，这里兜底成 ASCII。 */
+    var baseName = remotePath.replace(/^.*\//, '');
+    var extM = /\.([a-z0-9]+)$/i.exec(baseName);
+    var safeName = /^[\x20-\x7e]*$/.test(baseName) ? baseName : ('f' + (extM ? '.' + extM[1] : ''));
+    var mp = buildMultipart(safeName, Uint8);
     var headers = await this.uploadHeaders(encoded, 0, true, Date.now() / 1000);
     headers['Content-Type'] = 'multipart/form-data; boundary=' + mp.boundary;
     headers['Accept'] = '*/*';
@@ -5987,14 +5992,16 @@ window.__mlLeaveScan=mlScan;
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else g.FnNas = api;
+  g.FnNas = api;   /* 浏览器/内联场景统一挂到全局，Node 下也让 window.FnNas 可用 */
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
-/* ================= 飞牛直传（浏览器端直连 NAS，v2.1.39） =================
+/* ================= 飞牛直传（浏览器端直连 NAS，v2.1.43） =================
    协议来自 FnUploader/core/fnclient.py 的 JS 平移：WS 登录(RSA+AES) → checkUpload → POST /upload
    关键实测：服务端不校验 Origin；/upload 只认 Trim-Token/Trim-Sign，无需 cookie；
              OPTIONS 405 无 CORS 头 → 必须走 GM_xmlhttpRequest；
-             Via 的 GM_xhr 只认「纯 ASCII 字符串」body，ArrayBuffer 会静默超时。
+             Via 的 GM_xhr 只认「纯 ASCII 字符串」body（非 ASCII 会被 UTF-8 二次编码毁掉数据）。
+   因此：文件名走 Trim-Path(encodeURI) 保中文，multipart filename 兜底 ASCII，
+         JSON 内容里的中文转成 \uXXXX —— 保证 body 全 ASCII。
    不含 @grant：运行时不满足条件就返回不可用，由调用方回落 nas_recv.py 通道。
 */
 (function (g) {
@@ -6007,10 +6014,18 @@ window.__mlLeaveScan=mlScan;
   function latin1Of(u8) {
     var s = '', i;
     for (i = 0; i < u8.length; i++) {
-      if (u8[i] > 0x7f) throw new Error('含非 ASCII 字节 0x' + u8[i].toString(16));
+      if (u8[i] > 0x7f) throw new Error('非 ASCII 字节 0x' + u8[i].toString(16) + ' @' + i);
       s += String.fromCharCode(u8[i]);
     }
     return s;
+  }
+
+  /* 把非 ASCII 字符转成 \uXXXX（JSON 内合法，解析后原样还原中文） */
+  function asciiSafe(s) {
+    return String(s).replace(/[\u0080-\uffff]/g, function (ch) {
+      var c = ch.charCodeAt(0).toString(16);
+      return '\\u' + ('0000' + c).slice(-4);
+    });
   }
 
   function gmOnce(opt, data, bin, ms) {
@@ -6067,7 +6082,7 @@ window.__mlLeaveScan=mlScan;
         else if (name === 'U8') payload = u8;
         else payload = new Blob([u8], { type: (opt.headers || {})['Content-Type'] || 'application/octet-stream' });
       } catch (e) {
-        seen.push(name + ':跳过');
+        seen.push(name + ':跳过(' + e.message + ')');
         return next(e);
       }
       return gmOnce(opt, payload, false, 15000).then(function (r) {
@@ -6102,7 +6117,7 @@ window.__mlLeaveScan=mlScan;
     good = '';
   };
 
-  /* name: 目标文件名；text: 文件内容（UTF-8 文本）；done(ok, msg) */
+  /* name: 目标文件名（可含中文）；text: 文件内容（UTF-8 文本）；done(ok, msg) */
   g.__mlNasDirect = function (name, text, done) {
     if (!g.__mlNasDirectAvailable()) { done(false, '当前环境不支持（缺 GM_xmlhttpRequest 或 WebCrypto）'); return; }
     var host = get('__mlFnHost', 'https://xiaoying113.5ddd.com');
@@ -6133,7 +6148,7 @@ window.__mlLeaveScan=mlScan;
     client.connect()
       .then(function () { return client.login(user, pass, 'Via-ML'); })
       .then(function () {
-        var bytes = new TextEncoder().encode(text);
+        var bytes = new TextEncoder().encode(asciiSafe(text));
         return client.uploadBytes(bytes, dir.replace(/\/+$/, '') + '/' + name);
       })
       .then(function () {
@@ -6142,7 +6157,7 @@ window.__mlLeaveScan=mlScan;
       })
       .catch(function (e) {
         try { client.close(); } catch (x) {}
-        done(false, String((e && e.message) || e).slice(0, 96));
+        done(false, String((e && e.message) || e).slice(0, 120));
       });
   };
 })(window);
@@ -6776,4 +6791,4 @@ window.__mlLeaveScan=mlScan;
     } else {
         boot();
     }
-})();;})();/* ================= 在线更新 =================   主源 raw.githubusercontent（国内可直连，CORS *），jsDelivr 兜底。   清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */(function () {    'use strict';    var LOCAL_VER = '2.1.42';    var BASES = [        'https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main',        'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',        'https://tianxinshanbian.github.io/via-scripts'    ];    var META_FILE = 'version-zhaogeren';    var MARK = '__VIA_UPD_ZG';    var INSTALL = BASES[0] + '/zhaogeren-photo.user.js';    var LS_AT = 'vsu_zg_at';    var CHECK_GAP = 12 * 60 * 60 * 1000;    function newer(cur, remote) {        var a = String(cur).split('.'), b = String(remote).split('.');        for (var i = 0; i < Math.max(a.length, b.length); i++) {            var x = parseInt(a[i] || 0, 10) || 0, y = parseInt(b[i] || 0, 10) || 0;            if (x !== y) return y > x;        }        return false;    }    function fetchJson(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        var tm = setTimeout(function () { fin(null); }, ms);        try {            fetch(url, { cache: 'no-store', credentials: 'omit' })                .then(function (r) { return r.ok ? r.json() : null; })                .then(function (o) { clearTimeout(tm); fin(o || null); })                .catch(function () { clearTimeout(tm); fin(null); });        } catch (e) { clearTimeout(tm); fin(null); }    }    function loadScript(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        try { window[MARK] = null; } catch (e) {}        var s = document.createElement('script');        var tm = setTimeout(function () { fin(window[MARK] || null); }, ms);        s.onload = function () { clearTimeout(tm); fin(window[MARK] || null); };        s.onerror = function () { clearTimeout(tm); fin(null); };        s.src = url;        (document.head || document.documentElement).appendChild(s);    }    function loadMeta(cb) {        var i = 0;        function next() {            if (i >= BASES.length) return cb(null);            var base = BASES[i++];            var jUrl = base + '/' + META_FILE + '.json?t=' + Date.now();            fetchJson(jUrl, 4000, function (o) {                if (o && o.version) return cb(o);                loadScript(base + '/' + META_FILE + '.js?t=' + Date.now(), 4000, function (o2) {                    if (o2 && o2.version) cb(o2); else next();                });            });        }        next();    }    function showBar(meta) {        if (!document.body || document.getElementById('mlupd-bar')) return;        var bar = document.createElement('div');        bar.id = 'mlupd-bar';        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:2147483645;' +            'display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;' +            'background:rgba(28,32,38,.97);color:#f2f0ea;box-shadow:0 6px 22px rgba(0,0,0,.4);' +            'font:13px/1.45 -apple-system,"Microsoft YaHei",sans-serif;';        var t = document.createElement('div');        t.style.cssText = 'flex:1;min-width:0;';        t.innerHTML = '<b>脚本有新版本 v' + meta.version + '</b>' +            '<span style="color:#9aa3ad;margin-left:6px">当前 ' + LOCAL_VER + '</span>';        var go = document.createElement('a');        go.href = meta.url || INSTALL;        go.textContent = '立即更新';        go.style.cssText = 'flex:none;color:#ffd479;font-weight:600;text-decoration:none;' +            'padding:7px 12px;border:1px solid rgba(255,212,121,.35);border-radius:8px;';        var x = document.createElement('span');        x.textContent = '×';        x.style.cssText = 'flex:none;padding:7px 8px;color:#9aa3ad;font-size:16px;line-height:1;cursor:pointer;';        x.onclick = function () { if (bar.parentNode) bar.parentNode.removeChild(bar); };        bar.appendChild(t);        bar.appendChild(go);        bar.appendChild(x);        document.body.appendChild(bar);    }    function check() {        try {            var last = 0;            try { last = parseInt(localStorage.getItem(LS_AT) || '0', 10) || 0; } catch (e) {}            if (last && Date.now() - last < CHECK_GAP) return;            loadMeta(function (m) {                try { localStorage.setItem(LS_AT, String(Date.now())); } catch (e) {}                if (!m || !m.version) return;                if (!newer(LOCAL_VER, m.version)) return;                showBar(m);            });        } catch (e) {}    }    if (document.readyState === 'complete') setTimeout(check, 1200);    else window.addEventListener('load', function () { setTimeout(check, 1200); });})();
+})();;})();/* ================= 在线更新 =================   主源 raw.githubusercontent（国内可直连，CORS *），jsDelivr 兜底。   清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */(function () {    'use strict';    var LOCAL_VER = '2.1.43';    var BASES = [        'https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main',        'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',        'https://tianxinshanbian.github.io/via-scripts'    ];    var META_FILE = 'version-zhaogeren';    var MARK = '__VIA_UPD_ZG';    var INSTALL = BASES[0] + '/zhaogeren-photo.user.js';    var LS_AT = 'vsu_zg_at';    var CHECK_GAP = 12 * 60 * 60 * 1000;    function newer(cur, remote) {        var a = String(cur).split('.'), b = String(remote).split('.');        for (var i = 0; i < Math.max(a.length, b.length); i++) {            var x = parseInt(a[i] || 0, 10) || 0, y = parseInt(b[i] || 0, 10) || 0;            if (x !== y) return y > x;        }        return false;    }    function fetchJson(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        var tm = setTimeout(function () { fin(null); }, ms);        try {            fetch(url, { cache: 'no-store', credentials: 'omit' })                .then(function (r) { return r.ok ? r.json() : null; })                .then(function (o) { clearTimeout(tm); fin(o || null); })                .catch(function () { clearTimeout(tm); fin(null); });        } catch (e) { clearTimeout(tm); fin(null); }    }    function loadScript(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        try { window[MARK] = null; } catch (e) {}        var s = document.createElement('script');        var tm = setTimeout(function () { fin(window[MARK] || null); }, ms);        s.onload = function () { clearTimeout(tm); fin(window[MARK] || null); };        s.onerror = function () { clearTimeout(tm); fin(null); };        s.src = url;        (document.head || document.documentElement).appendChild(s);    }    function loadMeta(cb) {        var i = 0;        function next() {            if (i >= BASES.length) return cb(null);            var base = BASES[i++];            var jUrl = base + '/' + META_FILE + '.json?t=' + Date.now();            fetchJson(jUrl, 4000, function (o) {                if (o && o.version) return cb(o);                loadScript(base + '/' + META_FILE + '.js?t=' + Date.now(), 4000, function (o2) {                    if (o2 && o2.version) cb(o2); else next();                });            });        }        next();    }    function showBar(meta) {        if (!document.body || document.getElementById('mlupd-bar')) return;        var bar = document.createElement('div');        bar.id = 'mlupd-bar';        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:2147483645;' +            'display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;' +            'background:rgba(28,32,38,.97);color:#f2f0ea;box-shadow:0 6px 22px rgba(0,0,0,.4);' +            'font:13px/1.45 -apple-system,"Microsoft YaHei",sans-serif;';        var t = document.createElement('div');        t.style.cssText = 'flex:1;min-width:0;';        t.innerHTML = '<b>脚本有新版本 v' + meta.version + '</b>' +            '<span style="color:#9aa3ad;margin-left:6px">当前 ' + LOCAL_VER + '</span>';        var go = document.createElement('a');        go.href = meta.url || INSTALL;        go.textContent = '立即更新';        go.style.cssText = 'flex:none;color:#ffd479;font-weight:600;text-decoration:none;' +            'padding:7px 12px;border:1px solid rgba(255,212,121,.35);border-radius:8px;';        var x = document.createElement('span');        x.textContent = '×';        x.style.cssText = 'flex:none;padding:7px 8px;color:#9aa3ad;font-size:16px;line-height:1;cursor:pointer;';        x.onclick = function () { if (bar.parentNode) bar.parentNode.removeChild(bar); };        bar.appendChild(t);        bar.appendChild(go);        bar.appendChild(x);        document.body.appendChild(bar);    }    function check() {        try {            var last = 0;            try { last = parseInt(localStorage.getItem(LS_AT) || '0', 10) || 0; } catch (e) {}            if (last && Date.now() - last < CHECK_GAP) return;            loadMeta(function (m) {                try { localStorage.setItem(LS_AT, String(Date.now())); } catch (e) {}                if (!m || !m.version) return;                if (!newer(LOCAL_VER, m.version)) return;                showBar(m);            });        } catch (e) {}    }    if (document.readyState === 'complete') setTimeout(check, 1200);    else window.addEventListener('load', function () { setTimeout(check, 1200); });})();
