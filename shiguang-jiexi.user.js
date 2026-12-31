@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         拾光解析
 // @namespace    https://viayoo.com/86wod5
-// @version      8.1.11
+// @version      8.1.12
 // @updateURL    https://tianxinshanbian.github.io/via-scripts/shiguang-jiexi.user.js
 // @downloadURL  https://tianxinshanbian.github.io/via-scripts/shiguang-jiexi.user.js
 // @description  Via通用 · 聚合TV悬浮导航 · 底部抽屉界面 · 接口云端自动同步（跟随拾光映画接口源）
@@ -11,8 +11,14 @@
 // @exclude      https://*.zhaogeren.chat/*
 // @exclude      *://27chat.me/*
 // @exclude      *://*.27chat.me/*
+// @exclude      *://27chat.site/*
+// @exclude      *://*.27chat.site/*
+// @exclude      *://27chat.xyz/*
+// @exclude      *://*.27chat.xyz/*
 // @exclude      *://poemschina.com/*
 // @exclude      *://*.poemschina.com/*
+// @exclude      *://5ddd.com/*
+// @exclude      *://*.5ddd.com/*
 // @grant        none
 // @all-frames   true
 // ==/UserScript==
@@ -23,7 +29,7 @@
     // 找人站只跑「找人 · 照片直显」、陌路站只跑「陌路 + 找人 · 网页增强」；
     // 本脚本在这些站点直接不启动，避免抢播放器、重复扫 DOM、悬浮球挡住界面。
     // 名单按域名后缀匹配，新增站点往 SKIP_HOSTS 里加即可
-    var SKIP_HOSTS = ['zhaogeren.chat', '5ddd.com', '27chat.me', 'poemschina.com'];
+    var SKIP_HOSTS = ['zhaogeren.chat', '5ddd.com', '27chat.me', '27chat.site', '27chat.xyz', 'poemschina.com'];
     var _h = (location.hostname || '').toLowerCase();
     for (var _i = 0; _i < SKIP_HOSTS.length; _i++) {
         var _d = SKIP_HOSTS[_i];
@@ -35,7 +41,7 @@
 
     // ================= 云端接口清单 =================
     // apis.js / apis.json 由 sync_apis.py 从「拾光映画接口源」同步后发布到 GitHub Pages
-    const LOCAL_VER = '8.1.11';
+    const LOCAL_VER = '8.1.12';
     // 8.1.0 起弃用 NAS 隧道源：清单由 NAS 容器主动推到 GitHub，脚本只认固定地址
     const NAS_SOURCES = [];
     const GITHUB_SOURCES = [
