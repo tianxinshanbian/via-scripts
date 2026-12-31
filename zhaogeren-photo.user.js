@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         找人 · 照片直显
 // @namespace    local.zhaogeren.photo
-// @version      2.1.51
+// @version      2.1.52
 // @description  合并版 2.1：找人站(zhaogeren.chat)闪图直显看图 + 陌路站(27chat.me/poemschina)媒体解锁保存·表情库排序批量删除上传·会员·VIP·见习（服务层捕获）·离开倒计时解锁·小黑屋自动学习·上传队列持久化断点续跑 · 按域名分流 · 支持在线更新
 // @author       ml
 // @match        *://27chat.me/*
@@ -18,7 +18,7 @@
 // @downloadURL  https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main/zhaogeren-photo.user.js
 // ==/UserScript==
 /* 由 build_merged.js 生成，勿手改。   陌路段来自 App 注入 JS 移植（浏览器能力替身见 __mlWebShim）；   找人段来自 zhaogeren-photo 1.1.0；两段按域名互斥运行。
-   2.1.0 起就地更新原「找人 · 照片直显」（同 name/namespace），不再新增脚本条目。 */(function () {'use strict';try{window.__mlVer='2.1.51';}catch(e){}var __HOST = location.hostname;var IS_ZG = /(^|\.)zhaogeren\.chat$/i.test(__HOST);/* ---------------- 陌路站 ---------------- */function __mlMain() {try {/* ================= 陌路站（27chat.me）功能合集 =================   1 媒体解锁/浏览/保存 · 2 表情面板六列 · 3 表情排序/批量删除/缩略图   4 表情库采集/上传 · 5 随机聊天离开倒计时解锁 · 6 网页端表情工具条   支付与金币相关模块保留原始结构，仅运行时跳过。 */window.__mlPayBypassInstalled = 1;window.__mlLetterPayInstalled = 1;window.__mlCoinLockInstalled = 1;window.__mlFakePayAll = 1;/* ===== 浏览器端原生能力替身：把 App 里的 AnonMsg 桥替换成纯网页实现 ===== */
+   2.1.0 起就地更新原「找人 · 照片直显」（同 name/namespace），不再新增脚本条目。 */(function () {'use strict';try{window.__mlVer='2.1.52';}catch(e){}var __HOST = location.hostname;var IS_ZG = /(^|\.)zhaogeren\.chat$/i.test(__HOST);/* ---------------- 陌路站 ---------------- */function __mlMain() {try {/* ================= 陌路站（27chat.me）功能合集 =================   1 媒体解锁/浏览/保存 · 2 表情面板六列 · 3 表情排序/批量删除/缩略图   4 表情库采集/上传 · 5 随机聊天离开倒计时解锁 · 6 网页端表情工具条   支付与金币相关模块保留原始结构，仅运行时跳过。 */window.__mlPayBypassInstalled = 1;window.__mlLetterPayInstalled = 1;window.__mlCoinLockInstalled = 1;window.__mlFakePayAll = 1;/* ===== 浏览器端原生能力替身：把 App 里的 AnonMsg 桥替换成纯网页实现 ===== */
 (function () {
   if (window.__mlWebShim) return;
   window.__mlWebShim = 1;
@@ -2254,7 +2254,19 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
   }
   function findHttp() { return findByProp(function (p) { return typeof p.get === 'function' && typeof p.post === 'function' && typeof p.token === 'function'; }); }
   function findImg() { return findByProp(function (p) { return typeof p.emoji === 'function'; }); }
-  function findCache() { return findByProp(function (p) { return Array.isArray(p.EmojiList) && typeof p.GetEmojiInfo === 'function'; }); }
+  // v232：站点改版后 EmojiList 是 signal（值 [categories, emojis]），旧版是数组 + GetEmojiInfo
+  function findCache() {
+    return findByProp(function (p) {
+      return (typeof p.EmojiList === 'function' && typeof p.GetEmojiList === 'function')
+        || (Array.isArray(p.EmojiList) && typeof p.GetEmojiInfo === 'function');
+    });
+  }
+  function emojiArrOf(c) {
+    try {
+      if (typeof c.EmojiList === 'function') { var v = c.EmojiList(); return (v && v[1]) || []; }
+      return Array.isArray(c.EmojiList) ? c.EmojiList : [];
+    } catch (e) { return []; }
+  }
   function findChat() { return ngObjs(function (v) { return typeof v.SendMsg === 'function' && typeof v.onMore === 'function'; })[0] || null; }
   function findChat() {
     return ngObjs(function (v) { return typeof v.onMore === 'function' && typeof v.SendMsg === 'function'; })[0] || null;
@@ -2270,17 +2282,31 @@ try{if(on()&&type!==5&&type!==6&&Array.isArray(payid)&&payid.indexOf(3)>=0&&payi
     return (m ? m[1] : s).toLowerCase();
   }
 
+  // v232：官方唯一列表入口 GET /User/GetUserEmoji → {state, category:'json', emoji:'json'}
+  // emoji[].url 是嵌套 JSON：[{type,url:[Show,Play]}]，取图要两层解析
   function serverKnown() {
-    var c = findCache();
-    if (!c) return Promise.resolve(null);
+    var http = findHttp();
+    if (!http) return Promise.resolve(null);
     return new Promise(function (res) {
       try {
-        c.GetEmojiInfo(0).then(function () {
+        http.get('/User/GetUserEmoji').subscribe(function (r) {
           var set = {};
-          (c.EmojiList || []).forEach(function (v) { if (v && v.url) set[norm(v.url)] = 1; });
-          log('server emoji list =', (c.EmojiList || []).length);
+          try {
+            var arr = JSON.parse((r && r.emoji) || '[]') || [];
+            for (var i = 0; i < arr.length; i++) {
+              var sub = [];
+              var u = arr[i] && arr[i].url;
+              if (typeof u === 'string') { try { sub = JSON.parse(u) || []; } catch (e) { sub = []; } }
+              else if (Array.isArray(u)) sub = u;
+              for (var k = 0; k < sub.length; k++) {
+                var us = (sub[k] && sub[k].url) || [];
+                for (var j = 0; j < us.length; j++) set[norm(us[j])] = 1;
+              }
+            }
+          } catch (e) { }
+          log('server emoji list =', Object.keys(set).length);
           res(set);
-        }).catch(function (e) { log('GetEmojiInfo reject', e && e.message); res(null); });
+        }, function () { log('GetUserEmoji reject'); res(null); });
       } catch (e) { res(null); }
     });
   }
@@ -3717,7 +3743,7 @@ function uploadFiles(files, cb) {
   }, 1000);
 })();
 /* ===== v217 guard end ===== */
-;/* ---- 3. 表情排序 / 批量删除 / 缩略图 ---- *//* v231 表情排序(保存自检/自动落盘/结果可见) + 批量删除 + 视频封面缩略图 + 聊天表情面板原比例 */
+;/* ---- 3. 表情排序 / 批量删除 / 缩略图 ---- *//* v232 表情排序/批量删除按站点新链路（GET /User/GetUserEmoji + POST /User/SetEmojiManage，EmojiList 为 signal），UI 与原行为不变 */
 (function () {
   if (window.__mlPinInstalled) return;
   window.__mlPinInstalled = 1;
@@ -3775,12 +3801,13 @@ function uploadFiles(files, cb) {
   }
   function verifyApplied() {
     var c = cacheRef;
-    if (!c || !c.EmojiList || !c.EmojiList.length) return { applied: false, reason: '无表情数据' };
+    var L0 = c ? listOf(c) : [];
+    if (!L0 || !L0.length) return { applied: false, reason: '无表情数据' };
     var ord = loadOrder();
     if (!ord.length) return { applied: false, reason: '本地顺序为空' };
     var idx = {}, i;
     for (i = 0; i < ord.length; i++) idx[ord[i]] = i;
-    var L = c.EmojiList, prev = -1, bad = 0, first = '', checked = 0;
+    var L = L0, prev = -1, bad = 0, first = '', checked = 0;
     for (i = 0; i < L.length; i++) {
       var kk = key(L[i] && L[i].url);
       var o = idx[kk];
@@ -3843,7 +3870,7 @@ function uploadFiles(files, cb) {
     return CDN + u.replace(/^\/+/, '');
   }
   function coverUrl(u) {
-    var parts = String(u || '').split('\u2235');
+    var parts = urlParts(u);
     var c = parts[1] || '';
     return c ? cdnify(c) : '';
   }
@@ -3855,7 +3882,59 @@ function uploadFiles(files, cb) {
     var a = s.split('/');
     return a[a.length - 1].toLowerCase();
   }
-  function isCache(p) { return !!p && typeof p === 'object' && Array.isArray(p.EmojiList) && typeof p.GetEmojiInfo === 'function'; }
+  // v232：站点把 EmojiList 改成 signal，值 = [categories, emojis]；旧版是数组 + GetEmojiInfo
+  function isCacheNew(p) {
+    return !!p && typeof p === 'object' && typeof p.EmojiList === 'function' && typeof p.GetEmojiList === 'function';
+  }
+  function isCacheOld(p) {
+    return !!p && typeof p === 'object' && Array.isArray(p.EmojiList) && typeof p.GetEmojiInfo === 'function';
+  }
+  function isCache(p) { return isCacheNew(p) || isCacheOld(p); }
+  function catsOf(c) {
+    try { var v = c.EmojiList(); return (v && v[0]) || []; } catch (e) { return []; }
+  }
+  function listOf(c) {
+    if (!c) return [];
+    if (isCacheNew(c)) {
+      try { var v = c.EmojiList(); return (v && v[1]) || []; } catch (e) { return []; }
+    }
+    return Array.isArray(c.EmojiList) ? c.EmojiList : [];
+  }
+  function pull(c) {
+    return new Promise(function (res) {
+      if (!c) { res(); return; }
+      try {
+        if (isCacheNew(c)) {
+          var r = c.GetEmojiList();
+          if (r && typeof r.subscribe === 'function') { r.subscribe(function () { res(); }, function () { res(); }); }
+          else res();
+          return;
+        }
+        var o = c.GetEmojiInfo(0);
+        if (o && typeof o.then === 'function') { o.then(function () { res(); }, function () { res(); }); }
+        else res();
+      } catch (e) { res(); }
+    });
+  }
+  // 站点 emoji.url 是嵌套 JSON 字符串：[{type,url:[Show,Play]}]；旧版是 "Show∵Play" 纯串
+  function urlParts(u) {
+    if (typeof u !== 'string') return [];
+    var t = u.trim();
+    if (t.charAt(0) === '[' || t.charAt(0) === '{') {
+      try {
+        var a = JSON.parse(t);
+        var o = Array.isArray(a) ? a[0] : a;
+        var us = (o && o.url) || [];
+        if (Array.isArray(us)) return us;
+      } catch (e) { }
+    }
+    var p = t.split('\u2235');
+    return p;
+  }
+  function urlMain(u) {
+    var p = urlParts(u);
+    return p.length ? String(p[0] || '') : (typeof u === 'string' ? u : '');
+  }
   function isHttp(p) { return !!p && typeof p.get === 'function' && typeof p.post === 'function'; }
   function findByProp(judge) {
     var all = document.querySelectorAll('*');
@@ -3879,7 +3958,43 @@ function uploadFiles(files, cb) {
   }
   function findCache() { return findByProp(isCache); }
   function findHttp() { return findByProp(isHttp); }
+  // v232：新链路下站点按 sort 渲染各分类、按 uptime 渲染「最近使用」，
+  // 所以本地顺序只能落成各分类内的 sort（0 类官方按 uptime，不干预）
+  function applyOrderNew(c) {
+    var ord = loadOrder();
+    if (!ord.length) return;
+    var cats = catsOf(c), items = listOf(c);
+    if (!items || !items.length) return;
+    var idx = {}, i;
+    for (i = 0; i < ord.length; i++) idx[ord[i]] = i;
+    var groups = {}, cid;
+    for (i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (!it) continue;
+      cid = Number(it.CategoryID) || 0;
+      (groups[cid] || (groups[cid] = [])).push(it);
+    }
+    var changed = false;
+    for (cid in groups) {
+      if (Number(cid) === 0) continue;
+      var arr = groups[cid];
+      arr.sort(function (a, b) {
+        var ka = key(urlMain(a.url)), kb = key(urlMain(b.url));
+        var oa = idx[ka] === undefined ? 1e9 : idx[ka], ob = idx[kb] === undefined ? 1e9 : idx[kb];
+        if (oa !== ob) return oa - ob;
+        return (Number(a.sort) || 0) - (Number(b.sort) || 0);
+      });
+      for (var q = 0; q < arr.length; q++) {
+        var sv = q + 1;
+        if (Number(arr[q].sort) !== sv) { arr[q].sort = sv; changed = true; }
+      }
+    }
+    if (changed) {
+      try { c.EmojiList.set([cats, items]); } catch (e) { log('applyOrderNew set err ' + e.message); }
+    }
+  }
   function applyOrder(list) {
+    if (isCacheNew(cacheRef)) { try { applyOrderNew(cacheRef); } catch (e) { } return list; }
     var ord = loadOrder();
     if (!ord.length || !list || !list.length) return list;
     var idx = {}, i;
@@ -3916,7 +4031,7 @@ function uploadFiles(files, cb) {
             return function () {
               var r = orig.apply(owner, arguments);
               try {
-                var L = (owner && owner.cache && owner.cache.EmojiList) || (cacheRef && cacheRef.EmojiList);
+                var L = listOf((owner && owner.cache) || cacheRef);
                 if (L && L.length) applyOrder(L);
               } catch (e) { }
               return r;
@@ -3948,6 +4063,32 @@ function uploadFiles(files, cb) {
   function hook(cache) {
     cacheRef = cache;
     if (!cache || cache.__mlPinHooked) return;
+    if (isCacheNew(cache)) {
+      try {
+        var origL = cache.GetEmojiList;
+        cache.GetEmojiList = function () {
+          var self = this;
+          var r = origL.apply(self, arguments);
+          try {
+            if (r && typeof r.subscribe === 'function') {
+              var sub = r.subscribe;
+              r.subscribe = function (a, b) {
+                return sub.call(this, function (v) {
+                  try { applyOrderNew(self); } catch (e) { }
+                  if (a) a(v);
+                }, function (e) { if (b) b(e); });
+              };
+            }
+          } catch (e) { }
+          return r;
+        };
+        cache.__mlPinHooked = 1;
+        log('hooked new');
+        try { applyOrderNew(cache); } catch (e) { }
+        try { hookEmojiComp(); } catch (e) { }
+      } catch (e) { log('hook new err ' + e.message); }
+      return;
+    }
     try {
       var orig = cache.GetEmojiInfo;
       cache.GetEmojiInfo = function () {
@@ -4190,9 +4331,68 @@ function uploadFiles(files, cb) {
     confirmArmed = 0;
     runDelete(sel.slice());
   }
+  // v232：官方表情管理页 saveChanges = POST /User/SetEmojiManage，一次提交所有 id
+  function runDeleteNew(keys, http) {
+    var ids = [], k, keep = [];
+    for (var x = 0; x < keys.length; x++) {
+      k = keys[x];
+      var it = items[k];
+      var id = it ? (Number(it.id) || Number(it.add) || 0) : 0;
+      if (id > 0) ids.push(id); else keep.push(k);
+    }
+    if (!ids.length) { tip('这些项没有服务端 id，无法删除', '#ff8888'); return; }
+    running = true;
+    tip('删除 ' + ids.length + ' 项 …', '#ffd24d');
+    var body = { categories: { delete: [], update: [] }, emojis: { delete: ids, update: [] } };
+    var settled = false;
+    var timer = setTimeout(function () { after(false, 0); }, 15000);
+    function after(okFlag, st) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      running = false;
+      if (okFlag) {
+        var i, oi, si;
+        for (i = 0; i < keys.length; i++) {
+          k = keys[i];
+          if (keep.indexOf(k) >= 0) continue;
+          try {
+            delete items[k];
+            oi = order.indexOf(k); if (oi >= 0) order.splice(oi, 1);
+            si = sel.indexOf(k); if (si >= 0) sel.splice(si, 1);
+            var cell = gridEl && gridEl.querySelector('[data-pinkey="' + k + '"]');
+            if (cell && cell.parentNode) cell.parentNode.removeChild(cell);
+          } catch (e) { }
+        }
+        try { saveOrder(order); } catch (e) { }
+        paintAll();
+        pull(cacheRef).then(function () { try { applyOrderNew(cacheRef); } catch (e) { } }, function () { });
+        tip('删除完成：成功 ' + ids.length + ' 个' + (keep.length ? '，跳过 ' + keep.length + ' 个（无 id）' : ''), '#3ad07a');
+        log('bulk delete(setemoji) ok=' + ids.length + ' skip=' + keep.length);
+      } else {
+        tip('删除失败（服务端 state=' + st + '）' + (keep.length ? '，另有 ' + keep.length + ' 个无 id 未提交' : ''), '#ff8888');
+        log('bulk delete(setemoji) fail state=' + st);
+      }
+    }
+    try {
+      var r = http.post('/User/SetEmojiManage', body);
+      if (r && typeof r.subscribe === 'function') {
+        r.subscribe(function (res) {
+          var st = 0;
+          try {
+            st = (res && res.state) || 0;
+            if (!st) st = http.token(res).state;
+          } catch (e) { }
+          after(st > 0, st);
+        }, function () { after(false, -1); });
+      } else after(false, -1);
+    } catch (e) { after(false, -1); }
+  }
+
   function runDelete(keys) {
     var http = findHttp();
     if (!http) { tip('找不到请求服务，无法删除', '#ff8888'); return; }
+    if (isCacheNew(cacheRef)) { runDeleteNew(keys, http); return; }
     var total = keys.length, done = 0, ok = 0, failed = [];
     running = true;
     var i = 0;
@@ -4263,7 +4463,7 @@ function uploadFiles(files, cb) {
   }
 
   function openUI(cache) {
-    var list = (cache && cache.EmojiList) || [];
+    var list = listOf(cache) || [];
     if (!list.length) { alert('表情库为空（先在聊天页打开一次表情面板）'); return; }
     close();
     uiMode = 'order'; confirmArmed = 0; running = false;
@@ -4375,8 +4575,8 @@ function uploadFiles(files, cb) {
       var cache = findCache();
       if (!cache) { alert('请在聊天页使用（需要表情面板数据）'); return; }
       hook(cache);
-      var done = function () { openUI(cache); };
-      try { cache.GetEmojiInfo(0).then(done, done); } catch (e) { done(); }
+      var done = function () { try { applyOrder(listOf(cache)); } catch (e) { } openUI(cache); };
+      pull(cache).then(done, done);
     },
     mode: function (m) { if (ui) switchMode(m); return uiMode; },
     count: function () { return { items: Object.keys(items).length, sel: sel.length, running: running }; },
@@ -4386,10 +4586,10 @@ function uploadFiles(files, cb) {
     reorderAll: function () { var c = findCache(); if (c) { hook(c); applyOrder(c.EmojiList); } },
     hookEmoji: hookEmojiComp,
     probeOrder: function () {
-      var c = findCache(); if (!c || !c.EmojiList) return { ok: 0 };
+      var c = findCache(); if (!c || !listOf(c).length) return { ok: 0 };
       var ord = loadOrder(), idx = {}, i;
       for (i = 0; i < ord.length; i++) idx[ord[i]] = i;
-      var L = c.EmojiList, prev = -1, bad = 0, un = 0;
+      var L = listOf(c), prev = -1, bad = 0, un = 0;
       for (i = 0; i < L.length; i++) {
         var kk = key(L[i] && L[i].url), o = idx[kk];
         if (o === undefined) { un++; continue; }
@@ -7879,4 +8079,4 @@ if (!IS_ZG) {    if (document.readyState === 'loading') document.addEventListene
         boot();
     }
 })();
-;})();/* ================= 在线更新 =================   主源 raw.githubusercontent（国内可直连，CORS *），jsDelivr 兜底。   清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */(function () {    'use strict';    var LOCAL_VER = '2.1.51';    var BASES = [        'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',        'https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main',        'https://tianxinshanbian.github.io/via-scripts'    ];    var META_FILE = 'version-zhaogeren';    var MARK = '__VIA_UPD_ZG';    var INSTALL = BASES[0] + '/zhaogeren-photo.user.js';    var LS_AT = 'vsu_zg_at';    var CHECK_GAP = 12 * 60 * 60 * 1000;    function newer(cur, remote) {        var a = String(cur).split('.'), b = String(remote).split('.');        for (var i = 0; i < Math.max(a.length, b.length); i++) {            var x = parseInt(a[i] || 0, 10) || 0, y = parseInt(b[i] || 0, 10) || 0;            if (x !== y) return y > x;        }        return false;    }    function fetchJson(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        var tm = setTimeout(function () { fin(null); }, ms);        try {            fetch(url, { cache: 'no-store', credentials: 'omit' })                .then(function (r) { return r.ok ? r.json() : null; })                .then(function (o) { clearTimeout(tm); fin(o || null); })                .catch(function () { clearTimeout(tm); fin(null); });        } catch (e) { clearTimeout(tm); fin(null); }    }    function loadScript(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        try { window[MARK] = null; } catch (e) {}        var s = document.createElement('script');        var tm = setTimeout(function () { fin(window[MARK] || null); }, ms);        s.onload = function () { clearTimeout(tm); fin(window[MARK] || null); };        s.onerror = function () { clearTimeout(tm); fin(null); };        s.src = url;        (document.head || document.documentElement).appendChild(s);    }    function loadMeta(cb) {        var i = 0;        function next() {            if (i >= BASES.length) return cb(null);            var base = BASES[i++];            var jUrl = base + '/' + META_FILE + '.json?t=' + Date.now();            fetchJson(jUrl, 4000, function (o) {                if (o && o.version) return cb(o);                loadScript(base + '/' + META_FILE + '.js?t=' + Date.now(), 4000, function (o2) {                    if (o2 && o2.version) cb(o2); else next();                });            });        }        next();    }    function showBar(meta) {        if (!document.body || document.getElementById('mlupd-bar')) return;        var bar = document.createElement('div');        bar.id = 'mlupd-bar';        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:2147483645;' +            'display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;' +            'background:rgba(28,32,38,.97);color:#f2f0ea;box-shadow:0 6px 22px rgba(0,0,0,.4);' +            'font:13px/1.45 -apple-system,"Microsoft YaHei",sans-serif;';        var t = document.createElement('div');        t.style.cssText = 'flex:1;min-width:0;';        t.innerHTML = '<b>脚本有新版本 v' + meta.version + '</b>' +            '<span style="color:#9aa3ad;margin-left:6px">当前 ' + LOCAL_VER + '</span>';        var go = document.createElement('a');        go.href = meta.url || INSTALL;        go.textContent = '立即更新';        go.style.cssText = 'flex:none;color:#ffd479;font-weight:600;text-decoration:none;' +            'padding:7px 12px;border:1px solid rgba(255,212,121,.35);border-radius:8px;';        var x = document.createElement('span');        x.textContent = '×';        x.style.cssText = 'flex:none;padding:7px 8px;color:#9aa3ad;font-size:16px;line-height:1;cursor:pointer;';        x.onclick = function () { if (bar.parentNode) bar.parentNode.removeChild(bar); };        bar.appendChild(t);        bar.appendChild(go);        bar.appendChild(x);        document.body.appendChild(bar);    }    function check() {        try {            var last = 0;            try { last = parseInt(localStorage.getItem(LS_AT) || '0', 10) || 0; } catch (e) {}            if (last && Date.now() - last < CHECK_GAP) return;            loadMeta(function (m) {                try { localStorage.setItem(LS_AT, String(Date.now())); } catch (e) {}                if (!m || !m.version) return;                if (!newer(LOCAL_VER, m.version)) return;                showBar(m);            });        } catch (e) {}    }    if (document.readyState === 'complete') setTimeout(check, 1200);    else window.addEventListener('load', function () { setTimeout(check, 1200); });})();
+;})();/* ================= 在线更新 =================   主源 raw.githubusercontent（国内可直连，CORS *），jsDelivr 兜底。   清单：version-zhaogeren.json / version-zhaogeren.js ；安装地址：zhaogeren-photo.user.js */(function () {    'use strict';    var LOCAL_VER = '2.1.52';    var BASES = [        'https://raw.githubusercontent.com/tianxinshanbian/via-scripts/main',        'https://cdn.jsdelivr.net/gh/tianxinshanbian/via-scripts@main',        'https://tianxinshanbian.github.io/via-scripts'    ];    var META_FILE = 'version-zhaogeren';    var MARK = '__VIA_UPD_ZG';    var INSTALL = BASES[0] + '/zhaogeren-photo.user.js';    var LS_AT = 'vsu_zg_at';    var CHECK_GAP = 12 * 60 * 60 * 1000;    function newer(cur, remote) {        var a = String(cur).split('.'), b = String(remote).split('.');        for (var i = 0; i < Math.max(a.length, b.length); i++) {            var x = parseInt(a[i] || 0, 10) || 0, y = parseInt(b[i] || 0, 10) || 0;            if (x !== y) return y > x;        }        return false;    }    function fetchJson(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        var tm = setTimeout(function () { fin(null); }, ms);        try {            fetch(url, { cache: 'no-store', credentials: 'omit' })                .then(function (r) { return r.ok ? r.json() : null; })                .then(function (o) { clearTimeout(tm); fin(o || null); })                .catch(function () { clearTimeout(tm); fin(null); });        } catch (e) { clearTimeout(tm); fin(null); }    }    function loadScript(url, ms, cb) {        var done = 0;        function fin(v) { if (done) return; done = 1; cb(v); }        try { window[MARK] = null; } catch (e) {}        var s = document.createElement('script');        var tm = setTimeout(function () { fin(window[MARK] || null); }, ms);        s.onload = function () { clearTimeout(tm); fin(window[MARK] || null); };        s.onerror = function () { clearTimeout(tm); fin(null); };        s.src = url;        (document.head || document.documentElement).appendChild(s);    }    function loadMeta(cb) {        var i = 0;        function next() {            if (i >= BASES.length) return cb(null);            var base = BASES[i++];            var jUrl = base + '/' + META_FILE + '.json?t=' + Date.now();            fetchJson(jUrl, 4000, function (o) {                if (o && o.version) return cb(o);                loadScript(base + '/' + META_FILE + '.js?t=' + Date.now(), 4000, function (o2) {                    if (o2 && o2.version) cb(o2); else next();                });            });        }        next();    }    function showBar(meta) {        if (!document.body || document.getElementById('mlupd-bar')) return;        var bar = document.createElement('div');        bar.id = 'mlupd-bar';        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:16px;z-index:2147483645;' +            'display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:12px;' +            'background:rgba(28,32,38,.97);color:#f2f0ea;box-shadow:0 6px 22px rgba(0,0,0,.4);' +            'font:13px/1.45 -apple-system,"Microsoft YaHei",sans-serif;';        var t = document.createElement('div');        t.style.cssText = 'flex:1;min-width:0;';        t.innerHTML = '<b>脚本有新版本 v' + meta.version + '</b>' +            '<span style="color:#9aa3ad;margin-left:6px">当前 ' + LOCAL_VER + '</span>';        var go = document.createElement('a');        go.href = meta.url || INSTALL;        go.textContent = '立即更新';        go.style.cssText = 'flex:none;color:#ffd479;font-weight:600;text-decoration:none;' +            'padding:7px 12px;border:1px solid rgba(255,212,121,.35);border-radius:8px;';        var x = document.createElement('span');        x.textContent = '×';        x.style.cssText = 'flex:none;padding:7px 8px;color:#9aa3ad;font-size:16px;line-height:1;cursor:pointer;';        x.onclick = function () { if (bar.parentNode) bar.parentNode.removeChild(bar); };        bar.appendChild(t);        bar.appendChild(go);        bar.appendChild(x);        document.body.appendChild(bar);    }    function check() {        try {            var last = 0;            try { last = parseInt(localStorage.getItem(LS_AT) || '0', 10) || 0; } catch (e) {}            if (last && Date.now() - last < CHECK_GAP) return;            loadMeta(function (m) {                try { localStorage.setItem(LS_AT, String(Date.now())); } catch (e) {}                if (!m || !m.version) return;                if (!newer(LOCAL_VER, m.version)) return;                showBar(m);            });        } catch (e) {}    }    if (document.readyState === 'complete') setTimeout(check, 1200);    else window.addEventListener('load', function () { setTimeout(check, 1200); });})();
